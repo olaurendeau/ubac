@@ -8,7 +8,8 @@ import {
   cashBand,
   decide,
 } from '../../src/core/strategy/rebalance.js';
-import type { Intent, Price, Quantity, UsdcAmount, Verdict, Weight, Weights } from '../../src/core/types.js';
+import type { Intent, Price, Quantity, RejectionCode, UsdcAmount, Verdict, Weight, Weights } from '../../src/core/types.js';
+import { ORDRES_EN_VOL_MARKER } from '../../src/jobs/daily.js';
 import { HOLD_5050_KEYS, HOLD_BTC_KEYS, PORTFOLIO_KEYS } from '../../src/jobs/snapshot.js';
 import type {
   CompletedRun,
@@ -23,6 +24,7 @@ import type {
 import {
   DERNIERS_MOUVEMENTS,
   MAX_COLONNES,
+  ORDRES_EN_VOL_MARKER as REPORT_ORDRES_EN_VOL_MARKER,
   REPORT_TAG,
   bandDistance,
   journal,
@@ -313,7 +315,7 @@ describe('rendu — la sortie attendue, ligne a ligne', () => {
     const mail = renderDailyReport(INPUT);
     expect(mail.tags).toEqual([REPORT_TAG]);
     expect(REPORT_TAG).toBe('daily-report');
-    expect(mail.subject).toBe('Ubac 2026-09-13 — 100000.00 USDC — jour +4.17 % · cumul +25.00 % — aucun declenchement');
+    expect(mail.subject).toBe('✅ Ubac 2026-09-13 — 100000.00 USDC — jour +4.17 % · cumul +25.00 % — aucun declenchement');
     /* HTML en ligne : ni feuille distante, ni image, ni script. */
     expect(mail.html).not.toMatch(/<(link|img|script|style)\b/);
     expect(mail.html).toContain('style="font-family');
@@ -350,7 +352,7 @@ describe('§9 — un rapport part meme quand le trigger vaut NONE', () => {
       },
     };
     const mail = renderDailyReport(avecRun({ outcomes: [tire, ...OUTCOMES.slice(1)] }));
-    expect(mail.subject).toBe('Ubac 2026-09-13 — 100000.00 USDC — jour +4.17 % · cumul +25.00 % — CASH_BAND, 1 jambe(s)');
+    expect(mail.subject).toBe('🔄 Ubac 2026-09-13 — 100000.00 USDC — jour +4.17 % · cumul +25.00 % — CASH_BAND, 1 jambe(s)');
     expect(lignes(mail.html)).toContain(
       'rebalance | CASH_BAND | 1 jambe(s) | ACCEPTED | poids USDC sous la borne basse : retour a la cible',
     );
@@ -361,7 +363,7 @@ describe('§9 — un rapport part meme quand le trigger vaut NONE', () => {
       avecRun({ drawdownAlert: { status: 'ACTIVE', drawdown: dec('-0.2612'), reason: 'ALERTE_DRAWDOWN : recul a -26.12 %' } }),
     );
     expect(mail.subject).toBe(
-      'Ubac 2026-09-13 — 100000.00 USDC — jour +4.17 % · cumul +25.00 % — ALERTE DRAWDOWN (recul -26.12 %) — aucun declenchement',
+      '🚨 Ubac 2026-09-13 — 100000.00 USDC — jour +4.17 % · cumul +25.00 % — ALERTE DRAWDOWN (recul -26.12 %) — aucun declenchement',
     );
     expect(mail.html).toContain('ALERTE_DRAWDOWN : recul a -26.12 %');
   });
@@ -386,7 +388,7 @@ describe('§9 — un rapport part meme quand le trigger vaut NONE', () => {
       }),
     );
     expect(mail.subject).toBe(
-      'Ubac 2026-09-13 — 100000.00 USDC — jour +4.17 % · cumul +25.00 % — ALERTE DRAWDOWN (recul -26.17 %) — CASH_BAND, 2 jambe(s)',
+      '🚨 Ubac 2026-09-13 — 100000.00 USDC — jour +4.17 % · cumul +25.00 % — ALERTE DRAWDOWN (recul -26.17 %) — CASH_BAND, 2 jambe(s)',
     );
   });
 
@@ -425,15 +427,20 @@ describe('CV15 — un jour d’apport, le rapport dit ce que l’alerte ne dit p
     expect(encadre(mail.html)).toEqual([
       `Etat interne resynchronise, ecart explique par les flux enregistres. Aucune alerte n'est partie pour cet ecart : c'est ce rapport qui le dit. Aucun ordre n'est place aujourd'hui.${MOTIF}`,
     ]);
-    expect(mail.subject).toBe('Ubac 2026-09-13 — 100000.00 USDC — jour +4.17 % · cumul +25.00 % — etat resynchronise par un apport, aucun ordre');
+    expect(mail.subject).toBe('✅ Ubac 2026-09-13 — 100000.00 USDC — jour +4.17 % · cumul +25.00 % — etat resynchronise par un apport, aucun ordre');
   });
 
   /* Un ecart non explique part deja en `RECONCILIATION_DRIFT`, qui porte ce texte : le rapport ne le repete pas. */
   it('se tait sur un ecart non explique, et sur un jour sans resynchronisation', () => {
-    for (const resync of [{ ...EXPLIQUE, explainedByFlows: false }, { status: 'NOT_NEEDED' }] as const) {
+    const casDuJour = [
+      [{ ...EXPLIQUE, explainedByFlows: false }, 'ETAT RESYNCHRONISE, ECART NON EXPLIQUE'],
+      [{ status: 'NOT_NEEDED' }, 'aucun declenchement'],
+    ] as const;
+    for (const [resync, segment] of casDuJour) {
       const mail = renderDailyReport(avecRun({ resync }));
       expect(encadre(mail.html)).toEqual([]);
-      expect(mail.subject).toContain('aucun declenchement');
+      /* L'objet, lui, dit l'ecart non explique : ligne 3 de la table (#117), le corps n'en dit rien. */
+      expect(mail.subject.endsWith(` — ${segment}`)).toBe(true);
       expect(lignes(mail.html).some((ligne) => ligne.startsWith('etat interne resynchronise |'))).toBe(false);
     }
   });
@@ -555,13 +562,13 @@ describe('objet — les TWR du jour et cumule, ceux du corps et pas d’autres',
     ['nuls', '1', '1', 'jour +0.00 % · cumul +0.00 %'],
   ])('jour et cumul %s', (_cas, aujourdhui, veille, attendu) => {
     expect(renderDailyReport(avecIndices(aujourdhui, veille)).subject).toBe(
-      `Ubac 2026-09-13 — 100000.00 USDC — ${attendu} — aucun declenchement`,
+      `✅ Ubac 2026-09-13 — 100000.00 USDC — ${attendu} — aucun declenchement`,
     );
   });
 
   it('dit « jour n/d » sans photo de la veille, jamais la variation de valeur (C27)', () => {
     expect(renderDailyReport(avecIndices('1.25', undefined)).subject).toBe(
-      'Ubac 2026-09-13 — 100000.00 USDC — jour n/d · cumul +25.00 % — aucun declenchement',
+      '✅ Ubac 2026-09-13 — 100000.00 USDC — jour n/d · cumul +25.00 % — aucun declenchement',
     );
     /* Une photo du jour meme n'est pas une reference : le corps dit « indisponible », l'objet aussi. */
     const memeJour = renderDailyReport({ ...INPUT, previous: { runDate: '2026-09-13', benchmarks: BENCHMARKS } });
@@ -577,7 +584,7 @@ describe('objet — les TWR du jour et cumule, ceux du corps et pas d’autres',
     const mail = renderDailyReport(
       avecRun({ drawdownAlert: { status: 'ACTIVE', drawdown: dec('-0.2612'), reason: 'ALERTE_DRAWDOWN' } }),
     );
-    expect(mail.subject).toBe('Ubac 2026-09-13 — 100000.00 USDC — jour +4.17 % · cumul +25.00 % — ALERTE DRAWDOWN (recul -26.12 %) — aucun declenchement');
+    expect(mail.subject).toBe('🚨 Ubac 2026-09-13 — 100000.00 USDC — jour +4.17 % · cumul +25.00 % — ALERTE DRAWDOWN (recul -26.12 %) — aucun declenchement');
   });
 
   it('garde le segment un jour de resynchronisation, la mention en fin', () => {
@@ -585,7 +592,7 @@ describe('objet — les TWR du jour et cumule, ceux du corps et pas d’autres',
       avecRun({ resync: { status: 'RESYNCHRONIZED', explainedByFlows: true, reason: 'ETAT_RESYNCHRONISE' } }),
     );
     expect(mail.subject).toBe(
-      'Ubac 2026-09-13 — 100000.00 USDC — jour +4.17 % · cumul +25.00 % — etat resynchronise par un apport, aucun ordre',
+      '✅ Ubac 2026-09-13 — 100000.00 USDC — jour +4.17 % · cumul +25.00 % — etat resynchronise par un apport, aucun ordre',
     );
   });
 
@@ -1691,13 +1698,13 @@ describe('S1 — le signe d’un P&L se lit sur sa couleur, jugee sur le chiffre
     expect(sans).not.toMatch(/<span style="color:#(1e7a46|b3261e);font-weight:700">indisponible/);
   });
 
-  it('le sujet est inchange, octet pour octet', () => {
-    expect(renderDailyReport(INPUT).subject).toBe('Ubac 2026-09-13 — 100000.00 USDC — jour +4.17 % · cumul +25.00 % — aucun declenchement');
+  it('le sujet est inchange, octet pour octet, au prefixe emoji pres', () => {
+    expect(renderDailyReport(INPUT).subject).toBe('✅ Ubac 2026-09-13 — 100000.00 USDC — jour +4.17 % · cumul +25.00 % — aucun declenchement');
     expect(renderDailyReport(avecIndices('0.90', '0.95')).subject).toBe(
-      'Ubac 2026-09-13 — 100000.00 USDC — jour -5.26 % · cumul -10.00 % — aucun declenchement',
+      '✅ Ubac 2026-09-13 — 100000.00 USDC — jour -5.26 % · cumul -10.00 % — aucun declenchement',
     );
     expect(renderDailyReport(avecIndices('1.0000499', '1')).subject).toBe(
-      'Ubac 2026-09-13 — 100000.00 USDC — jour +0.00 % · cumul +0.00 % — aucun declenchement',
+      '✅ Ubac 2026-09-13 — 100000.00 USDC — jour +0.00 % · cumul +0.00 % — aucun declenchement',
     );
     expect(renderDailyReport({ run: RUN, params: DEFAULT_REBALANCE_PARAMS, movements: SANS_MOUVEMENT }).subject).toContain('jour n/d · cumul +25.00 %');
   });
@@ -2056,5 +2063,226 @@ describe('E — le graphe pose sa couleur par le signe, et sa hauteur reste lue'
     for (const barre of rendu) expect(barre).toMatch(/^[1-9]\d?\|/);
     expect(html).not.toContain('#2f6f4f');
     expect(html).not.toContain('#c0392b');
+  });
+});
+
+// --- L'emoji de gravite de l'objet (#118, epic #117) ------------------------
+
+/**
+ * La table situation -> emoji de `docs/rapport-quotidien.md`, rejouee ligne a
+ * ligne. Les valeurs attendues viennent de la table, pas de la sortie du rendu.
+ * Les emoji sont ecrits en echappements : le source reste lisible, et `⚠️` ne
+ * perd pas son selecteur de variante dans un editeur.
+ */
+const E_ALERTE = '\u{1F6A8}';
+const E_AMBRE = '\u26A0\uFE0F';
+const E_SYNC = '\u{1F504}';
+const E_OK = '\u2705';
+
+const DD_ACTIF = { status: 'ACTIVE', drawdown: dec('-0.2612'), reason: 'ALERTE_DRAWDOWN' } as const;
+const SEGMENT_DD = 'ALERTE DRAWDOWN (recul -26.12 %)';
+const SYNC_EXPLIQUEE = { status: 'RESYNCHRONIZED', explainedByFlows: true, reason: 'ETAT_RESYNCHRONISE' } as const;
+const SYNC_INEXPLIQUEE = { status: 'RESYNCHRONIZED', explainedByFlows: false, reason: 'ETAT_RESYNCHRONISE' } as const;
+
+const jambe = { asset: 'BTC', quote: 'USDC', side: 'BUY', amount: dec('4000') as UsdcAmount, limitPrice: PRICES.BTC } as const;
+const DECLENCHE: ReportOutcome = {
+  ...OUTCOMES[0]!,
+  intent: { ...intent('rebalance', 'poids USDC sous la borne basse : retour a la cible'), trigger: 'CASH_BAND', legs: [jambe] },
+};
+const PROD_DECLENCHE = [DECLENCHE, ...OUTCOMES.slice(1)];
+const rejetPar = (...codes: RejectionCode[]): Verdict => ({
+  status: 'REJECTED',
+  rejections: codes.map((code) => ({ code, reason: `motif ${code}` })),
+});
+/** Les quatre lignes, la production de `base` ayant ce verdict. */
+const avecVerdict = (base: ReportOutcome, verdict: Verdict): readonly ReportOutcome[] => [{ ...base, verdict }, ...OUTCOMES.slice(1)];
+const ordresDe = (...etats: ReportExecution['ordres'][number]['etat'][]): ReportExecution => ({
+  strategy: 'rebalance',
+  ordres: etats.map((etat, i) => ({
+    order: ordrePlace(`o${String(i)}`, 'BUY'),
+    etat,
+    filled: dec('0'),
+    fees: etat === 'NON_LU' ? null : dec('0'),
+  })),
+  rejets: [],
+});
+const rejetsDe = (...postOnly: boolean[]): ReportExecution => ({
+  strategy: 'rebalance',
+  ordres: [],
+  rejets: postOnly.map((p, i) => ({
+    order: ordrePlace(`r${String(i)}`, 'BUY'),
+    reason: p ? 'POST_ONLY' : 'INSUFFICIENT_FUND',
+    postOnly: p,
+  })),
+});
+const EN_VOL: ReportOutcome = {
+  ...OUTCOMES[0]!,
+  intent: { ...OUTCOMES[0]!.intent, reason: `${ORDRES_EN_VOL_MARKER} : 2 ordre(s) d'un run precedent encore ouvert(s)` },
+};
+const objetDe = (patch: Partial<CompletedRun>): string => renderDailyReport(avecRun(patch)).subject;
+const AUCUN = 'aucun declenchement';
+const UNE_JAMBE = 'CASH_BAND, 1 jambe(s)';
+const POUR_SYNC = 'etat resynchronise par un apport, aucun ordre';
+
+/** [cas, patch du run, emoji, segment de decision attendu, apres l'eventuelle alerte]. */
+const SCENARIOS: readonly (readonly [string, Partial<CompletedRun>, string, string])[] = [
+  ['1 drawdown actif', { drawdownAlert: DD_ACTIF }, E_ALERTE, `${SEGMENT_DD} — ${AUCUN}`],
+  ['2 REBALANCE_TOO_LARGE', { outcomes: avecVerdict(DECLENCHE, rejetPar('REBALANCE_TOO_LARGE')) }, E_ALERTE, 'REJETE REBALANCE_TOO_LARGE'],
+  ['3 resync non expliquee', { resync: SYNC_INEXPLIQUEE }, E_ALERTE, 'ETAT RESYNCHRONISE, ECART NON EXPLIQUE'],
+  ['4 rejet MIN_CASH', { outcomes: avecVerdict(DECLENCHE, rejetPar('MIN_CASH')) }, E_AMBRE, 'REJETE MIN_CASH'],
+  ['4 rejet MAX_EXPOSURE', { outcomes: avecVerdict(DECLENCHE, rejetPar('MAX_EXPOSURE')) }, E_AMBRE, 'REJETE MAX_EXPOSURE'],
+  ['4 rejet PRICE_SANITY', { outcomes: avecVerdict(DECLENCHE, rejetPar('PRICE_SANITY')) }, E_AMBRE, 'REJETE PRICE_SANITY'],
+  [
+    '4 liveRecompute REFUSED, rejet PRICE_SANITY',
+    { liveRecompute: { status: 'REFUSED', reason: 'RECALCUL_REFUSE' }, outcomes: avecVerdict(DECLENCHE, rejetPar('PRICE_SANITY')) },
+    E_AMBRE,
+    'REJETE PRICE_SANITY',
+  ],
+  ['4 trigger NONE et rejet MIN_CASH', { outcomes: avecVerdict(OUTCOMES[0]!, rejetPar('MIN_CASH')) }, E_AMBRE, 'REJETE MIN_CASH'],
+  ['5 ordre refuse hors post-only', { outcomes: PROD_DECLENCHE, executions: [rejetsDe(false)] }, E_AMBRE, 'ORDRE REFUSE'],
+  ['6 statut d ordre non lu', { outcomes: PROD_DECLENCHE, executions: [ordresDe('EXECUTE', 'NON_LU')] }, E_AMBRE, "STATUT D'ORDRE NON LU"],
+  ['7 ordres en vol', { outcomes: [EN_VOL, ...OUTCOMES.slice(1)] }, E_AMBRE, 'ORDRES EN VOL, RIEN PLACE'],
+  ['8 aucune production', { outcomes: OUTCOMES.slice(1) }, E_AMBRE, 'aucune strategie de production'],
+  ['9 trigger, verdict accepte', { outcomes: PROD_DECLENCHE }, E_SYNC, UNE_JAMBE],
+  ['9 tous les ordres refuses en post-only', { outcomes: PROD_DECLENCHE, executions: [rejetsDe(true, true)] }, E_SYNC, UNE_JAMBE],
+  ['10 trigger NONE', {}, E_OK, AUCUN],
+  ['11 resync expliquee', { resync: SYNC_EXPLIQUEE }, E_OK, POUR_SYNC],
+];
+
+describe('objet — l’emoji de gravite, une ligne par ligne de la table (#117, critere 1)', () => {
+  it.each(SCENARIOS)('%s', (_cas, patch, emoji, segment) => {
+    const subject = objetDe(patch);
+    expect(subject.startsWith(`${emoji} Ubac `)).toBe(true);
+    expect(subject.endsWith(` — ${segment}`)).toBe(true);
+  });
+
+  it('un rejet range ses codes dedoubles, par ordre alphabetique, comme la pastille du corps', () => {
+    const subject = objetDe({ outcomes: avecVerdict(DECLENCHE, rejetPar('MIN_CASH', 'COOLDOWN', 'MIN_CASH')) });
+    expect(subject.endsWith(' — REJETE COOLDOWN,MIN_CASH')).toBe(true);
+  });
+
+  it('un code REBALANCE_TOO_LARGE parmi d’autres suffit a la ligne 2', () => {
+    const subject = objetDe({ outcomes: avecVerdict(DECLENCHE, rejetPar('MIN_CASH', 'REBALANCE_TOO_LARGE')) });
+    expect(subject.startsWith(`${E_ALERTE} Ubac `)).toBe(true);
+    expect(subject.endsWith(' — REJETE MIN_CASH,REBALANCE_TOO_LARGE')).toBe(true);
+  });
+
+  /* Q1 : la priorite s'applique strictement, un declenchement accepte l'emporte sur une resynchronisation expliquee. */
+  it('une resynchronisation expliquee avec un declenchement donne la synchro, et garde son segment', () => {
+    const subject = objetDe({ resync: SYNC_EXPLIQUEE, outcomes: PROD_DECLENCHE });
+    expect(subject.startsWith(`${E_SYNC} Ubac `)).toBe(true);
+    expect(subject.endsWith(` — ${POUR_SYNC}`)).toBe(true);
+  });
+
+  it('l’alerte de drawdown ne remplace pas la decision d’un jour de declenchement', () => {
+    const subject = objetDe({ drawdownAlert: DD_ACTIF, outcomes: PROD_DECLENCHE });
+    expect(subject.endsWith(` — ${SEGMENT_DD} — ${UNE_JAMBE}`)).toBe(true);
+  });
+
+  it('⚠️ s’ecrit avec son selecteur de variante, U+26A0 U+FE0F', () => {
+    expect(E_AMBRE).toBe('⚠️');
+    expect([...E_AMBRE].map((c) => c.codePointAt(0))).toEqual([0x26a0, 0xfe0f]);
+    expect(objetDe({ outcomes: OUTCOMES.slice(1) }).startsWith('⚠️ Ubac ')).toBe(true);
+  });
+});
+
+describe('objet — le plus grave l’emporte (#117, critere 2)', () => {
+  const NON_LU = { outcomes: PROD_DECLENCHE, executions: [ordresDe('NON_LU')] };
+  const MIN_CASH = { outcomes: avecVerdict(OUTCOMES[0]!, rejetPar('MIN_CASH')) };
+
+  it.each([
+    ['alerte / ambre', { drawdownAlert: DD_ACTIF, ...NON_LU }, E_ALERTE],
+    ['alerte / synchro', { drawdownAlert: DD_ACTIF, outcomes: PROD_DECLENCHE }, E_ALERTE],
+    ['alerte / ok', { drawdownAlert: DD_ACTIF }, E_ALERTE],
+    ['ambre / synchro', NON_LU, E_AMBRE],
+    ['ambre / ok', MIN_CASH, E_AMBRE],
+    ['synchro / ok', { resync: SYNC_EXPLIQUEE, outcomes: PROD_DECLENCHE }, E_SYNC],
+  ] as const)('%s', (_paire, patch, emoji) => {
+    expect(objetDe(patch).startsWith(`${emoji} Ubac `)).toBe(true);
+  });
+
+  it('un jour de drawdown avec un ordre anormal : l’alerte, puis la cause', () => {
+    const subject = objetDe({ drawdownAlert: DD_ACTIF, outcomes: PROD_DECLENCHE, executions: [rejetsDe(false)] });
+    expect(subject.startsWith(`${E_ALERTE} Ubac `)).toBe(true);
+    expect(subject.endsWith(` — ${SEGMENT_DD} — ORDRE REFUSE`)).toBe(true);
+  });
+
+  /* H2, Q2 : plusieurs causes, un seul mot — celui de la ligne la plus haute de la table. */
+  it('plusieurs causes le meme jour : un seul mot, celui de la ligne la plus haute', () => {
+    const rejet = avecVerdict(DECLENCHE, rejetPar('MIN_CASH'));
+    expect(objetDe({ outcomes: rejet, executions: [ordresDe('NON_LU')] }).endsWith(' — REJETE MIN_CASH')).toBe(true);
+    const deuxAnomalies = { outcomes: PROD_DECLENCHE, executions: [rejetsDe(false), ordresDe('NON_LU')] };
+    expect(objetDe(deuxAnomalies).endsWith(' — ORDRE REFUSE')).toBe(true);
+    const tropGrand = avecVerdict(DECLENCHE, rejetPar('REBALANCE_TOO_LARGE'));
+    expect(objetDe({ outcomes: tropGrand, resync: SYNC_INEXPLIQUEE }).endsWith(' — REJETE REBALANCE_TOO_LARGE')).toBe(true);
+    expect(objetDe({ outcomes: rejet, resync: SYNC_INEXPLIQUEE }).endsWith(' — ETAT RESYNCHRONISE, ECART NON EXPLIQUE')).toBe(true);
+  });
+
+  describe('ce qui ne change pas l’emoji, un jour sans declenchement ou avec', () => {
+    const OMBRE_REJETEE = OUTCOMES.map((o) => (o.isShadow ? { ...o, verdict: rejetPar('MIN_CASH') } : o));
+    const CAS: readonly (readonly [string, Partial<CompletedRun>])[] = [
+      ['ambre « Non execute »', { executions: [ordresDe('NON_EXECUTE')] }],
+      ['refus post-only', { executions: [rejetsDe(true)] }],
+      ['distance proche de la borne', { weights: { ...WEIGHTS, USDC: poids('0.3299') } }],
+      ['distance franchie', { weights: { ...WEIGHTS, USDC: poids('0.36') } }],
+      ['ecart d’allocation', { weights: { BTC: poids('0.60'), ETH: poids('0.10'), USDC: poids('0.30') } }],
+      ['metriques indisponibles', { benchmarks: {}, drawdown: { status: 'UNAVAILABLE', code: 'X', reason: 'y' } }],
+      ['ombre REJECTED', { outcomes: OMBRE_REJETEE }],
+      ['ombre avec execution anormale', { executions: [{ ...rejetsDe(false), strategy: 'ladder' }, { ...ordresDe('NON_LU'), strategy: 'dca' }] }],
+    ];
+    it.each(CAS)('%s', (_cas, patch) => {
+      expect(objetDe(patch).startsWith(`${E_OK} Ubac `)).toBe(true);
+      expect(objetDe(patch).endsWith(` — ${AUCUN}`)).toBe(true);
+      const base = patch.outcomes ?? OUTCOMES;
+      const declenche = objetDe({ ...patch, outcomes: [DECLENCHE, ...base.slice(1)] });
+      expect(declenche.startsWith(`${E_SYNC} Ubac `)).toBe(true);
+    });
+  });
+});
+
+describe('objet — un seul emoji, et rien de non ASCII hors la liste (#117, criteres 3 et 7)', () => {
+  const OBJETS = SCENARIOS.map(([, patch]) => objetDe(patch));
+  const AUTORISES = new Set([0x2014, 0x00b7, 0x1f6a8, 0x26a0, 0xfe0f, 0x1f504, 0x2705]);
+  const horsListe = (texte: string): readonly number[] =>
+    [...texte].map((c) => c.codePointAt(0) ?? 0).filter((cp) => cp > 0x7f && !AUTORISES.has(cp));
+
+  it('exactement un pictogramme par objet', () => {
+    expect(OBJETS).toHaveLength(SCENARIOS.length);
+    for (const subject of OBJETS) expect(subject.match(/\p{Extended_Pictographic}/gu)).toHaveLength(1);
+  });
+
+  it('seuls — · et les quatre emoji sortent de l’ASCII', () => {
+    for (const subject of OBJETS) expect(horsListe(subject)).toEqual([]);
+    /* La sonde sait voir un « é » : sans ce controle, une liste trop large la rendrait verte pour toujours. */
+    expect(horsListe(`${OBJETS[0] ?? ''} é`)).toEqual([0xe9]);
+  });
+});
+
+describe('objet — deterministe, quel que soit l’ordre des entrees (#117, critere 5)', () => {
+  it('permuter outcomes, executions, ordres, rejets et rejections ne change pas l’objet', () => {
+    const outcomes = avecVerdict(DECLENCHE, rejetPar('MIN_CASH', 'COOLDOWN', 'MIN_CASH', 'REBALANCE_TOO_LARGE'));
+    const executions: readonly ReportExecution[] = [
+      { ...rejetsDe(true, false, true), ordres: ordresDe('EXECUTE', 'NON_LU', 'PARTIEL').ordres },
+      { ...rejetsDe(false), strategy: 'ladder' },
+      { ...ordresDe('NON_LU'), strategy: 'dca' },
+    ];
+    const inverse = (execution: ReportExecution): ReportExecution => ({
+      ...execution,
+      ordres: [...execution.ordres].reverse(),
+      rejets: [...execution.rejets].reverse(),
+    });
+    const permute = (v: Verdict): Verdict => (v.status === 'REJECTED' ? { ...v, rejections: [...v.rejections].reverse() } : v);
+    const attendu = objetDe({ outcomes, executions });
+    const permutes = [...outcomes].reverse().map((o) => ({ ...o, verdict: permute(o.verdict) }));
+    expect(objetDe({ outcomes: permutes, executions: [...executions].reverse().map(inverse) })).toBe(attendu);
+    expect(objetDe({ outcomes: [...outcomes.slice(2), ...outcomes.slice(0, 2)], executions: [...executions.slice(1), executions[0]!] })).toBe(attendu);
+    expect(attendu.endsWith(' — REJETE COOLDOWN,MIN_CASH,REBALANCE_TOO_LARGE')).toBe(true);
+  });
+});
+
+describe('objet — le litteral ORDRES_EN_VOL est celui de la production (#117, critere 6)', () => {
+  it('le rendu recopie le marqueur de src/jobs/daily.ts, comme HOLD_BTC_KEYS', () => {
+    expect(REPORT_ORDRES_EN_VOL_MARKER).toBe(ORDRES_EN_VOL_MARKER);
+    expect(ORDRES_EN_VOL_MARKER).toBe('ORDRES_EN_VOL');
   });
 });

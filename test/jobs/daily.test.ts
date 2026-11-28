@@ -1271,7 +1271,7 @@ describe('§9 — le rapport quotidien part par Brevo', () => {
     expect(result.outcomes.every((o) => o.intent.trigger === 'NONE')).toBe(true);
     expect(h.courriers).toHaveLength(1);
     expect(courrier(h).subject).toBe(
-      `Ubac ${RUN_DATE} — 100000.00 USDC — jour n/d · cumul +0.00 % — aucun declenchement`,
+      `✅ Ubac ${RUN_DATE} — 100000.00 USDC — jour n/d · cumul +0.00 % — aucun declenchement`,
     );
     expect(result.report.mail).toEqual({ status: 'SENT', httpStatus: 201 });
   });
@@ -1280,11 +1280,11 @@ describe('§9 — le rapport quotidien part par Brevo', () => {
   it('part aussi quand le run declenche, et quand le drawdown est au seuil', async () => {
     const declenche = harnais({ balances: HORS_BANDE });
     await lance(declenche);
-    expect(courrier(declenche).subject).toContain('CASH_BAND, 2 jambe(s)');
+    expect(courrier(declenche).subject).toMatch(/^🔄 Ubac .* — CASH_BAND, 2 jambe\(s\)$/u);
 
     const alerte = harnais({ balances: HORS_BANDE, snapshot: veille('200000') });
     await lance(alerte);
-    expect(courrier(alerte).subject).toContain('ALERTE DRAWDOWN (recul -50.00 %) — CASH_BAND, 2 jambe(s)');
+    expect(courrier(alerte).subject).toMatch(/^🚨 Ubac .*ALERTE DRAWDOWN \(recul -50.00 %\) — CASH_BAND, 2 jambe\(s\)$/u);
   });
 
   it('porte l’expediteur, le destinataire et le tag daily-report du §9', async () => {
@@ -3273,7 +3273,7 @@ describe('DRY_RUN — le journal dit « retenu », jamais « parti » (E15, E16)
     statut: 'FILLED',
   };
   const ORDRE = clientOrderId({ runDate: RUN_DATE, asset: 'BTC', side: 'SELL', legIndex: 0 });
-  const RAPPORT = 'Ubac 2026-09-12 — 100000.00 USDC — jour +0.00 % · cumul +0.00 % — CASH_BAND, 2 jambe(s)';
+  const RAPPORT = '🔄 Ubac 2026-09-12 — 100000.00 USDC — jour +0.00 % · cumul +0.00 % — CASH_BAND, 2 jambe(s)';
 
   /** Ce qu'une ligne ne doit jamais dire d'un effet retenu : un envoi parti, ou le statut d'un vrai succes. */
   const SUCCES = [/\bpartie?\b/i, /pingue/i, /\b(?:SENT|PINGED|RECORDED|PLACED|CANCELLED|ANNULE)\b/];

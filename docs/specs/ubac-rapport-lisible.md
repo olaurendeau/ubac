@@ -125,6 +125,10 @@ demande un fichier qu'on peut relire seul.
 la plus facile à violer de ce lot : on écrit vingt définitions en français d'une
 traite, et « pondéré » passe. D'où R6.
 
+*Exception, #118 :* l'objet du courrier porte un emoji de gravité en tête (🚨,
+⚠️, 🔄 ou ✅). Ces quatre emoji, `—` et `·` sont les seuls caractères non ASCII
+admis, et seulement dans l'objet. Le corps reste sans accent et sans emoji.
+
 ### D4 — Le graphe trace le TWR cumulé, et rien d'autre
 
 Q3=1. La série tracée est `portfolio_twr_index - 1`, exprimée en pourcentage
@@ -343,6 +347,8 @@ est propre à ce cadrage et n'entre en collision avec aucun C de la phase 0.
 - **R6** — Le corps rendu sur l'état de référence, lexique compris, ne contient
   **aucun caractère accentué**. La sonde couvre tout le HTML, pas seulement la
   nouvelle section.
+  Exception (#118) : l'objet admet les quatre emoji de gravité, `—` et `·` ; la
+  sonde R6 ne change pas, aucun d'eux n'étant une diacritique.
 
 ### Le graphe
 
