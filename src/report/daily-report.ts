@@ -39,7 +39,9 @@ import { lexique } from './lexique.js';
  *    `test/report/contrat-run.test-d.ts` ferme la compatibilite par le typage.
  *
  * Le corps est **sans accent**, comme les `reason` du noyau qu'il cite telles
- * quelles.
+ * quelles. L'objet l'est aussi, a une exception : l'emoji de gravite en tete
+ * (quatre possibles, `EMOJI_DE_GRAVITE`), avec `—` et `·` les seuls caracteres
+ * non ASCII admis, et seulement dans l'objet.
  */
 
 // --- Ce que le rendu consomme du run ----------------------------------------
@@ -1213,17 +1215,96 @@ function recalculEncadre(run: CompletedRun): string {
 }
 
 /**
- * L'objet tient sur un ecran verrouille. Une alerte de drawdown precede la decision de production sans la remplacer : le drawdown n'alerte plus
- * que l'humain, la production decide normalement, et l'objet montre les deux (« ALERTE DRAWDOWN (recul …) — CASH_BAND, 2 jambe(s) »).
+ * Marqueur en tete de la `reason` de la production un jour ou des ordres d'un
+ * run precedent sont encore ouverts. **Recopie** de `ORDRES_EN_VOL_MARKER`
+ * (`src/jobs/daily.ts`), pas importee : `src/report/` n'importe pas `src/jobs/`.
+ * Meme motif que `HOLD_BTC_KEYS` : un test confronte les deux litteraux.
+ */
+export const ORDRES_EN_VOL_MARKER = 'ORDRES_EN_VOL';
+
+type Gravite = 'ALERTE' | 'AMBRE' | 'SYNCHRO' | 'OK';
+
+/**
+ * L'emoji de chaque gravite, un seul par objet. `⚠️` s'ecrit avec son selecteur
+ * de variante (U+FE0F), sans quoi certains clients le rendent en monochrome ; les
+ * trois autres sont en echappements, pour que le source reste sans ambiguite.
+ */
+const EMOJI_DE_GRAVITE: Readonly<Record<Gravite, string>> = Object.freeze({
+  ALERTE: '\u{1F6A8}',
+  AMBRE: '⚠️',
+  SYNCHRO: '\u{1F504}',
+  OK: '✅',
+});
+
+interface SituationDeLObjet {
+  readonly emoji: string;
+  /** Le mot de cause qui remplace le segment de decision ; `undefined` : le segment de `decisionOf` reste. */
+  readonly cause: string | undefined;
+}
+
+/**
+ * Classe le jour pour l'objet, **sur la production seule** : les ombres ne
+ * comptent pas. Les lignes sont celles de la table de `docs/rapport-quotidien.md`,
+ * **dans son ordre** : la premiere qui s'applique donne l'emoji, et c'est aussi
+ * le plus grave (alerte, ambre, synchro, ok) ; la premiere qui s'applique **et
+ * porte un mot** donne la cause — un seul mot, celui de la ligne la plus haute.
+ * Une alerte de drawdown n'a pas de mot : son segment existe deja, et la cause
+ * d'un ordre anormal vient s'ajouter derriere. Pur, et sans dependance a l'ordre
+ * des entrees : les codes de rejet sont dedoubles et tries, comme la pastille du corps.
+ */
+function situationDeLObjet(run: CompletedRun): SituationDeLObjet {
+  const prod = production(run);
+  const executions = prod === undefined ? [] : run.executions.filter((execution) => execution.strategy === prod.strategy);
+  const rejets = executions.flatMap((execution) => execution.rejets);
+  const ordres = executions.flatMap((execution) => execution.ordres);
+  const rejete = prod?.verdict.status === 'REJECTED';
+  const codes = prod?.verdict.status === 'REJECTED' ? [...new Set(prod.verdict.rejections.map((r) => r.code))].sort() : [];
+  const motifRejet = codes.length === 0 ? 'REJETE' : `REJETE ${codes.join(',')}`;
+
+  const lignes: readonly { readonly applique: boolean; readonly gravite: Gravite; readonly cause?: string }[] = [
+    { applique: run.drawdownAlert.status === 'ACTIVE', gravite: 'ALERTE' },
+    { applique: codes.includes('REBALANCE_TOO_LARGE'), gravite: 'ALERTE', cause: motifRejet },
+    {
+      applique: run.resync.status === 'RESYNCHRONIZED' && !run.resync.explainedByFlows,
+      gravite: 'ALERTE',
+      cause: 'ETAT RESYNCHRONISE, ECART NON EXPLIQUE',
+    },
+    { applique: rejete, gravite: 'AMBRE', cause: motifRejet },
+    { applique: rejets.some((rejet) => !rejet.postOnly), gravite: 'AMBRE', cause: 'ORDRE REFUSE' },
+    { applique: ordres.some((ordre) => ordre.etat === 'NON_LU'), gravite: 'AMBRE', cause: "STATUT D'ORDRE NON LU" },
+    {
+      applique: prod?.intent.reason.startsWith(ORDRES_EN_VOL_MARKER) === true,
+      gravite: 'AMBRE',
+      cause: 'ORDRES EN VOL, RIEN PLACE',
+    },
+    { applique: prod === undefined, gravite: 'AMBRE' },
+    { applique: prod !== undefined && prod.intent.trigger !== 'NONE', gravite: 'SYNCHRO' },
+    { applique: prod?.intent.trigger === 'NONE', gravite: 'OK' },
+    { applique: resyncExplique(run) !== undefined, gravite: 'OK' },
+  ];
+  const appliquees = lignes.filter((ligne) => ligne.applique);
+  return {
+    emoji: EMOJI_DE_GRAVITE[appliquees[0]?.gravite ?? 'OK'],
+    cause: appliquees.find((ligne) => ligne.cause !== undefined)?.cause,
+  };
+}
+
+/**
+ * L'objet tient sur un ecran verrouille, et commence par **un seul emoji de gravite** (`situationDeLObjet`) : le plus grave du jour, lu
+ * sur la production seule. Il garde ensuite le format d'avant, sauf deux ecarts : un jour anormal, le mot de cause **remplace** le segment
+ * de decision (« REJETE MIN_CASH » et non « CASH_BAND, 2 jambe(s) », trompeur), et l'emoji est le seul caractere non ASCII de l'objet avec
+ * `—` et `·`. Une alerte de drawdown precede la decision ou la cause sans la remplacer : le drawdown n'alerte plus que l'humain, la production
+ * decide normalement, et l'objet montre les deux (« ALERTE DRAWDOWN (recul …) — CASH_BAND, 2 jambe(s) »).
  * Les deux P&L sont les metriques **memes** que la case d'en-tete, mises en forme par le meme `signedPct` : l'objet ne peut pas dire
  * autre chose que le corps. Absents, ils disent « n/d », jamais une variation de valeur brute (C27).
  */
 function subjectOf(run: CompletedRun, jour: Metric, cumul: Metric): string {
+  const { emoji, cause } = situationDeLObjet(run);
   const twr = `jour ${metricText(jour, signedPct, 'n/d')} · cumul ${metricText(cumul, signedPct, 'n/d')}`;
-  const tete = `Ubac ${run.runDate} — ${usdc(run.totalValue)} — ${twr}`;
+  const tete = `${emoji} Ubac ${run.runDate} — ${usdc(run.totalValue)} — ${twr}`;
   const alerte =
     run.drawdownAlert.status === 'ACTIVE' ? ` — ALERTE DRAWDOWN (recul ${signedPct(run.drawdownAlert.drawdown)})` : '';
-  return `${tete}${alerte} — ${decisionOf(run)}`;
+  return `${tete}${alerte} — ${cause ?? decisionOf(run)}`;
 }
 
 /** Le segment de decision de l'objet : ce que la production a decide, alerte ou non. */

@@ -74,7 +74,9 @@ ne changent pas.
 HTML en ligne, une colonne, largeur maximale de 520 px : ni feuille de style, ni
 image, ni police distante. Un client mobile qui bloque les ressources externes —
 c'est le défaut de la plupart — rend le même rapport. Le corps est **sans
-accent**, comme les `reason` du noyau qu'il cite telles quelles.
+accent**, comme les `reason` du noyau qu'il cite telles quelles. L'objet l'est
+aussi, avec une exception : l'emoji de gravité en tête (voir plus bas), qui
+s'ajoute à `—` et `·`, seuls caractères non ASCII admis, et seulement dans l'objet.
 
 Tag `daily-report` sur chaque envoi (§9), figé dans `REPORT_TAG` et **imposé**
 par l'envoi : `mailer.ts` importe la constante — deux littéraux divergeraient —
@@ -88,10 +90,11 @@ celui-là ; un rendu qui oublierait le tag part quand même tagué.
 `undefined`, et l'objet du message dit ce qui s'est passé :
 
 ```
-Ubac 2026-09-13 — 100000.00 USDC — jour +4.17 % · cumul +25.00 % — aucun declenchement
-Ubac 2026-09-13 — 100000.00 USDC — jour -8.33 % · cumul +10.00 % — CASH_BAND, 2 jambe(s)
-Ubac 2026-09-13 — 100000.00 USDC — jour n/d · cumul +25.00 % — ALERTE DRAWDOWN (recul -26.12 %) — CASH_BAND, 2 jambe(s)
-Ubac 2026-09-13 — 100000.00 USDC — jour +4.17 % · cumul +25.00 % — etat resynchronise par un apport, aucun ordre
+✅ Ubac 2026-09-13 — 100000.00 USDC — jour +4.17 % · cumul +25.00 % — aucun declenchement
+🔄 Ubac 2026-09-13 — 100000.00 USDC — jour -8.33 % · cumul +10.00 % — CASH_BAND, 2 jambe(s)
+🚨 Ubac 2026-09-13 — 100000.00 USDC — jour n/d · cumul +25.00 % — ALERTE DRAWDOWN (recul -26.12 %) — CASH_BAND, 2 jambe(s)
+✅ Ubac 2026-09-13 — 100000.00 USDC — jour +4.17 % · cumul +25.00 % — etat resynchronise par un apport, aucun ordre
+⚠️ Ubac 2026-09-13 — 100000.00 USDC — jour +4.17 % · cumul +25.00 % — REJETE MIN_CASH
 ```
 
 Le segment « jour X · cumul Y » reprend la case d'en-tete du corps — P&L jour et
@@ -110,6 +113,50 @@ où **toutes** les divergences sont expliquées par les flux enregistrés (CV15,
 jour-là, et c'est un encadré en tête du rapport qui porte son texte — l'écart,
 l'apport qui l'explique, et le refus d'exécuter du jour (E60). Un écart non
 expliqué part en alerte, et le rapport ne le répète pas.
+
+#### L'emoji de gravité de l'objet
+
+L'objet commence par **un seul emoji**, celui de la situation la plus grave du
+jour : 🚨 > ⚠️ > 🔄 > ✅. Il se lit sur un écran verrouillé, sans ouvrir le
+courrier. Seule la **production** compte : les ombres n'ont aucun effet. Les
+lignes se lisent dans l'ordre, la première qui s'applique donne l'emoji, et la
+première qui porte un mot donne la cause.
+
+| # | Situation | Emoji | Mot dans l'objet |
+|---|---|---|---|
+| 1 | alerte de drawdown active | 🚨 | `ALERTE DRAWDOWN (recul …)`, déjà présent |
+| 2 | verdict de la production `REJECTED`, code `REBALANCE_TOO_LARGE` | 🚨 | `REJETE <codes>` |
+| 3 | resynchronisation dont l'écart n'est pas expliqué par les flux | 🚨 | `ETAT RESYNCHRONISE, ECART NON EXPLIQUE` |
+| 4 | verdict de la production `REJECTED`, autre code (dont `liveRecompute.REFUSED`, par son rejet `PRICE_SANITY`) | ⚠️ | `REJETE <codes>` |
+| 5 | au moins un rejet d'exécution qui n'est pas post-only | ⚠️ | `ORDRE REFUSE` |
+| 6 | au moins un ordre au statut `NON_LU` | ⚠️ | `STATUT D'ORDRE NON LU` |
+| 7 | `reason` de la production commençant par `ORDRES_EN_VOL` | ⚠️ | `ORDRES EN VOL, RIEN PLACE` |
+| 8 | aucune stratégie de production | ⚠️ | `aucune strategie de production` |
+| 9 | trigger autre que `NONE`, verdict `ACCEPTED`, aucune des lignes 1 à 8 | 🔄 | la décision existante |
+| 10 | trigger `NONE` | ✅ | `aucun declenchement` |
+| 11 | resynchronisation expliquée par les flux | ✅ | le texte existant |
+
+Les codes sont dédoublonnés, triés par ordre alphabétique et joints par `,`,
+comme la pastille `REJECTED:` du corps. ⚠️ s'écrit avec son sélecteur de
+variante (U+FE0F).
+
+Trois choix, relus et tranchés :
+
+- **H1** — le mot de cause **remplace** le segment de décision, il ne s'y ajoute
+  pas : un jour d'`ORDRE REFUSE`, l'objet ne dit plus « CASH_BAND, 2 jambe(s) »,
+  qui trompe. L'alerte de drawdown, elle, précède toujours la décision ou la cause.
+- **H2** — plusieurs causes le même jour : un seul mot, celui de la ligne la plus
+  haute de la table. Un rejet (ligne 4) et un statut `NON_LU` (ligne 6) donnent
+  `REJETE …`. Le corps détaille le reste.
+- **H3** — la priorité s'applique strictement aux lignes 9 et 11 : une
+  resynchronisation expliquée avec un trigger autre que `NONE` et un verdict
+  `ACCEPTED` donne 🔄, et le segment reste « etat resynchronise par un apport,
+  aucun ordre ».
+
+Ne changent pas l'emoji : les refus post-only (tous refusés, c'est 🔄), l'ambre
+« Non execute », les cases de distance ou d'allocation, les métriques
+indisponibles, un verdict `REJECTED` d'une ombre et ses exécutions anormales.
+`JOB_FAILED` et `RUN_ABORTED` sont hors périmètre : aucun courrier ne part.
 
 Un run sans action doit laisser une trace : sans elle, l'opérateur ne distingue
 pas un système qui n'a rien eu à faire d'un système qui n'a pas tourné. La

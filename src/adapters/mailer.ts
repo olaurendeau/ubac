@@ -136,6 +136,12 @@ function corpsDe(
   sender: string,
   recipient: string,
 ): string {
+  /*
+   * L'objet commence par un emoji de gravite (`src/report/daily-report.ts`). Le
+   * corps JSON part en UTF-8 (RFC 8259) et `JSON.stringify` n'echappe pas les
+   * emoji : ils partent en octets UTF-8, pas en `\u`. `Content-Type:
+   * application/json`, eprouve en reel contre Brevo, n'a pas besoin de `charset`.
+   */
   return JSON.stringify({
     sender: { email: sender },
     to: [{ email: recipient }],

@@ -131,6 +131,41 @@ describe('l’envoi porte la forme que Brevo a acceptee en reel', () => {
   });
 });
 
+/*
+ * L'objet porte un emoji de gravite en tete (#118). Le corps part en UTF-8
+ * (RFC 8259) et `JSON.stringify` n'echappe pas les emoji : les octets de ⚠️ y
+ * sont ceux de l'UTF-8, et l'en-tete `Content-Type` n'a pas bouge.
+ */
+describe('l’objet avec emoji part en UTF-8, sans echappement', () => {
+  const OBJETS = [
+    '⚠️ Ubac 2026-09-12 — 100000.00 USDC — jour +0.42 % · cumul +3.10 % — REJETE MIN_CASH',
+    '🚨 Ubac 2026-09-12 — 100000.00 USDC — jour +0.42 % · cumul +3.10 % — ALERTE DRAWDOWN (recul -26.12 %) — ORDRE REFUSE',
+  ];
+
+  it('republie l’objet exact une fois le corps reparse, et les en-tetes sont inchanges', async () => {
+    for (const subject of OBJETS) {
+      const double = transport();
+      await openMailer(SECRETS, double.send).sendReport(courrier({ subject }));
+      expect(double.envois[0]?.payload.subject).toBe(subject);
+      expect(double.envois[0]?.request.headers).toEqual({
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        'api-key': SECRETS.brevoApiKey,
+      });
+    }
+  });
+
+  it('encode ⚠️ en E2 9A A0 EF B8 8F, sans aucun echappement \\u dans le corps', async () => {
+    const double = transport();
+    await openMailer(SECRETS, double.send).sendReport(courrier({ subject: OBJETS[0] as string }));
+    const corps = double.envois[0]?.request.body ?? '';
+    const octets = Array.from(new TextEncoder().encode(corps));
+    const attendu = [0xe2, 0x9a, 0xa0, 0xef, 0xb8, 0x8f];
+    expect(octets.some((_, i) => attendu.every((octet, k) => octets[i + k] === octet))).toBe(true);
+    expect(corps).not.toContain('\\u');
+  });
+});
+
 // --- 2. le tag du §9 --------------------------------------------------------
 
 describe('§9 — le tag daily-report est sur chaque envoi', () => {
