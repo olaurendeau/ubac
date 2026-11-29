@@ -2156,7 +2156,7 @@ describe('objet — l’emoji de gravite, une ligne par ligne de la table (#117,
     expect(subject.endsWith(` — ${segment}`)).toBe(true);
   });
 
-  it('un rejet range ses codes dedoubles, par ordre alphabetique, comme la pastille du corps', () => {
+  it('un rejet range ses codes dedoubles, par ordre alphabetique, contrairement a la pastille du corps', () => {
     const subject = objetDe({ outcomes: avecVerdict(DECLENCHE, rejetPar('MIN_CASH', 'COOLDOWN', 'MIN_CASH')) });
     expect(subject.endsWith(' — REJETE COOLDOWN,MIN_CASH')).toBe(true);
   });

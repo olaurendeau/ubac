@@ -400,12 +400,13 @@ Critère de validation : chaque événement de la liste a son test et produit
 exactement une notification ; un job qui échoue avant la fin ne ping pas le
 healthcheck.
 
-Piège connu (levé le 2026-11-21 : le drawdown n'alerte plus que, la suspension a été retirée, spec §6.1) : le seuil de drawdown déclenchait « alerte **et suspension des
-rééquilibrages** ». La suspension est un comportement, pas une notification. En
-phase 1 rien ne s'exécute, donc elle n'a aucun effet observable — d'où le risque
-de l'écrire sans jamais la tester et de découvrir en phase 3 qu'elle ne marche
-pas. Elle doit être testable dès maintenant, sur son effet sur la décision, pas
-sur l'exécution. C'est l'objet de la décision D7.
+Piège connu (levé le 2026-11-21 : le drawdown n'est plus qu'une alerte, la
+suspension a été retirée, spec §6.1) : le seuil de drawdown déclenchait « alerte
+**et suspension des rééquilibrages** ». La suspension était un comportement, pas
+une notification. En phase 1 rien ne s'exécute, donc elle n'avait aucun effet
+observable — d'où le risque de l'écrire sans jamais la tester et de découvrir en
+phase 3 qu'elle ne marche pas. Elle devait être testable dès la phase 1, sur son
+effet sur la décision, pas sur l'exécution. C'était l'objet de la décision D7.
 
 ### Q7 — Sortie propre, non armée
 
