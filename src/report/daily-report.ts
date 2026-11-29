@@ -1173,7 +1173,7 @@ function lexiqueSection(run: CompletedRun): string {
  * aussi les quatre lignes de `decisions` : une seule source.
  *
  * Un ecart non explique part en alerte `URGENT`, qui porte deja ce texte : le
- * rapport ne le repete pas (`contrat-run.test-d.ts`, V8).
+ * corps ne le repete pas (`contrat-run.test-d.ts`, V8).
  */
 const resyncExplique = (run: CompletedRun): Extract<ReportResync, { status: 'RESYNCHRONIZED' }> | undefined =>
   run.resync.status === 'RESYNCHRONIZED' && run.resync.explainedByFlows ? run.resync : undefined;
@@ -1227,7 +1227,8 @@ type Gravite = 'ALERTE' | 'AMBRE' | 'SYNCHRO' | 'OK';
 /**
  * L'emoji de chaque gravite, un seul par objet. `⚠️` s'ecrit avec son selecteur
  * de variante (U+FE0F), sans quoi certains clients le rendent en monochrome ; les
- * trois autres sont en echappements, pour que le source reste sans ambiguite.
+ * deux autres (`ALERTE`, `SYNCHRO`) sont en echappements, pour que le source reste
+ * sans ambiguite ; `✅` (U+2705) s'ecrit en litteral, son rendu emoji etant le defaut.
  */
 const EMOJI_DE_GRAVITE: Readonly<Record<Gravite, string>> = Object.freeze({
   ALERTE: '\u{1F6A8}',
@@ -1250,7 +1251,8 @@ interface SituationDeLObjet {
  * porte un mot** donne la cause — un seul mot, celui de la ligne la plus haute.
  * Une alerte de drawdown n'a pas de mot : son segment existe deja, et la cause
  * d'un ordre anormal vient s'ajouter derriere. Pur, et sans dependance a l'ordre
- * des entrees : les codes de rejet sont dedoubles et tries, comme la pastille du corps.
+ * des entrees : les codes de rejet sont dedoubles et tries, contrairement a la pastille du corps,
+ * qui les liste dans l'ordre du verdict.
  */
 function situationDeLObjet(run: CompletedRun): SituationDeLObjet {
   const prod = production(run);

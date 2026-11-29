@@ -112,7 +112,7 @@ où **toutes** les divergences sont expliquées par les flux enregistrés (CV15,
 `docs/reconciliation.md` §2 ter) : `RECONCILIATION_DRIFT` ne part pas ce
 jour-là, et c'est un encadré en tête du rapport qui porte son texte — l'écart,
 l'apport qui l'explique, et le refus d'exécuter du jour (E60). Un écart non
-expliqué part en alerte, et le rapport ne le répète pas.
+expliqué part en alerte, et le corps ne le répète pas.
 
 #### L'emoji de gravité de l'objet
 
@@ -137,7 +137,8 @@ première qui porte un mot donne la cause.
 | 11 | resynchronisation expliquée par les flux | ✅ | le texte existant |
 
 Les codes sont dédoublonnés, triés par ordre alphabétique et joints par `,`,
-comme la pastille `REJECTED:` du corps. ⚠️ s'écrit avec son sélecteur de
+contrairement à la pastille `REJECTED:` du corps, qui les liste dans l'ordre
+du verdict, sans dédoublonner ni trier. ⚠️ s'écrit avec son sélecteur de
 variante (U+FE0F).
 
 Trois choix, relus et tranchés :
