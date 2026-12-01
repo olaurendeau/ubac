@@ -37,7 +37,7 @@ export interface LexiqueContexte {
   readonly triggers: readonly Trigger[];
   /** Les codes de refus effectivement rendus. */
   readonly rejets: readonly RejectionCode[];
-  /** L'encadre d'alerte de drawdown est-il present. */
+  /** L'encadre d'alerte de drawdown est-il present : un jour d'alerte seulement (franchissement ou palier), jamais un jour deja signale. */
   readonly alerteDrawdown: boolean;
   /** L'encadre d'un etat resynchronise par un apport est-il present (CV15). */
   readonly resynchronise: boolean;

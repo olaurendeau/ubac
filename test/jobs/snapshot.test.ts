@@ -530,6 +530,31 @@ describe('la chaine de photos porte le palier signale (J1 a J11)', () => {
     expect(alerte.status === 'SIGNALED' && alerte.drawdown.toFixed(4)).toBe('-0.2617');
   });
 
+  /* Le palier -95 % est le dernier : le suivant, -105 %, n'existe pas (recul borne a -100 %). On l'omet. */
+  it('au palier -95 %, la mention n’annonce aucun prochain palier', () => {
+    const j1 = jour('2026-09-12', '100000', undefined);
+    const j2 = jour('2026-09-13', '4000', j1.photo);
+    expect(palierDe(j2.step)).toBe('-0.95');
+    const j3 = jour('2026-09-14', '3900', j2.photo);
+    expect(j3.step.drawdownAlert).toMatchObject({
+      status: 'SIGNALED',
+      mention: "Recul -96.10 % depuis le plus haut, sous le seuil d'alerte de -25 % : deja signale.",
+    });
+    const alerte = j3.step.drawdownAlert;
+    expect(alerte.status === 'SIGNALED' && alerte.mention).not.toContain('prochain palier');
+  });
+
+  it('au palier -85 %, le prochain palier -95 % est annonce', () => {
+    const j1 = jour('2026-09-12', '100000', undefined);
+    const j2 = jour('2026-09-13', '14000', j1.photo);
+    const j3 = jour('2026-09-14', '13000', j2.photo);
+    expect(j3.step.drawdownAlert).toMatchObject({
+      status: 'SIGNALED',
+      mention:
+        "Recul -87.00 % depuis le plus haut, sous le seuil d'alerte de -25 % : deja signale, prochain palier a -95 %.",
+    });
+  });
+
   it('le texte d’un jour d’alerte garde le marqueur', () => {
     const j2 = jour('2026-09-13', '65000', jour('2026-09-12', '100000', undefined).photo);
     const alerte = j2.step.drawdownAlert;

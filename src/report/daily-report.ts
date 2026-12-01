@@ -1,6 +1,7 @@
 import { Decimal } from 'decimal.js';
 
 import { SHARPE_WINDOW } from '../core/benchmark.js';
+import { DRAWDOWN_ALERT_THRESHOLD } from '../core/drawdown-alert.js';
 import type { Holdings } from '../core/portfolio.js';
 import { ASSETS } from '../core/portfolio.js';
 import type { RebalanceParams } from '../core/strategy/rebalance.js';
@@ -57,8 +58,22 @@ export type ReportDrawdown =
   | { readonly status: 'COMPUTED'; readonly drawdown: Decimal }
   | { readonly status: 'UNAVAILABLE'; readonly code: string; readonly reason: string };
 
+/**
+ * L'alerte de drawdown du jour, reduite a ce que le rendu lit (epic #122).
+ * - `ACTIVE` : un jour d'alerte, au franchissement du seuil ou a un palier plus
+ *   profond. `tier` est le palier atteint : au seuil, l'encadre reprend `reason` ;
+ *   plus bas, il dit le recul reel et le nouveau palier. `drawdown` est le recul reel.
+ * - `SIGNALED` : sous le seuil, sans nouveau palier. Ni encadre, ni 🚨 dans l'objet :
+ *   le corps porte `mention`, une ligne de texte simple.
+ * - `INACTIVE` : au-dessus du seuil, ou recul indisponible. Rien n'est rendu.
+ */
 export type ReportDrawdownAlert =
-  | { readonly status: 'ACTIVE'; readonly drawdown: Decimal; readonly reason: string }
+  | {
+      readonly status: 'ACTIVE';
+      readonly drawdown: Decimal;
+      readonly tier: Decimal;
+      readonly reason: string;
+    }
   | {
       readonly status: 'SIGNALED';
       readonly drawdown: Decimal;
@@ -566,6 +581,8 @@ const HEAD_VIDE = `${CELL_BASE};font-weight:600;color:#5a6472`;
 const NOTE = 'font-size:13px;color:#5a6472;margin:6px 0';
 const ALERT = 'background:#fdecec;color:#5c1410;border-left:3px solid #c0392b;padding:8px;margin:10px 0';
 const ATTENTION = 'background:#fff4db;color:#4d3500;border-left:3px solid #c98a00;padding:8px;margin:10px 0';
+/** La mention d'un jour deja signale : une ligne de texte, sans encadre ni couleur propre (elle herite de celle du corps). */
+const MENTION = 'font-size:13px;margin:6px 0';
 const INFO = 'background:#eef4fb;color:#12324f;border-left:3px solid #2c6aa0;padding:8px;margin:10px 0';
 
 /**
@@ -1259,7 +1276,9 @@ interface SituationDeLObjet {
  * le plus grave (alerte, ambre, synchro, ok) ; la premiere qui s'applique **et
  * porte un mot** donne la cause — un seul mot, celui de la ligne la plus haute.
  * Une alerte de drawdown n'a pas de mot : son segment existe deja, et la cause
- * d'un ordre anormal vient s'ajouter derriere. Pur, et sans dependance a l'ordre
+ * d'un ordre anormal vient s'ajouter derriere. La premiere ligne ne vaut que les jours
+ * d'alerte (`ACTIVE` : franchissement du seuil ou nouveau palier) : un jour deja signale
+ * (`SIGNALED`) ou sans alerte (`INACTIVE`) suit la table sans elle, ni 🚨 ni segment. Pur, et sans dependance a l'ordre
  * des entrees : les codes de rejet sont dedoubles et tries, contrairement a la pastille du corps,
  * qui les liste dans l'ordre du verdict.
  */
@@ -1304,8 +1323,9 @@ function situationDeLObjet(run: CompletedRun): SituationDeLObjet {
  * L'objet tient sur un ecran verrouille, et commence par **un seul emoji de gravite** (`situationDeLObjet`) : le plus grave du jour, lu
  * sur la production seule. Il garde ensuite le format d'avant, sauf deux ecarts : un jour anormal, le mot de cause **remplace** le segment
  * de decision (« REJETE MIN_CASH » et non « CASH_BAND, 2 jambe(s) », trompeur), et l'emoji est le seul caractere non ASCII de l'objet avec
- * `—` et `·`. Une alerte de drawdown precede la decision ou la cause sans la remplacer : le drawdown n'alerte plus que l'humain, la production
- * decide normalement, et l'objet montre les deux (« ALERTE DRAWDOWN (recul …) — CASH_BAND, 2 jambe(s) »).
+ * `—` et `·`. Un jour d'alerte de drawdown (franchissement du seuil ou nouveau palier) precede la decision ou la cause sans la remplacer : le drawdown
+ * n'alerte plus que l'humain, la production decide normalement, et l'objet montre les deux (« ALERTE DRAWDOWN (recul …) — CASH_BAND, 2 jambe(s) »).
+ * Un jour deja signale n'a ni ce segment ni 🚨 : son objet est celui d'un jour sans alerte, et c'est le corps qui porte la mention.
  * Les deux P&L sont les metriques **memes** que la case d'en-tete, mises en forme par le meme `signedPct` : l'objet ne peut pas dire
  * autre chose que le corps. Absents, ils disent « n/d », jamais une variation de valeur brute (C27).
  */
@@ -1327,14 +1347,31 @@ function decisionOf(run: CompletedRun): string {
   return `${prod.intent.trigger}, ${String(prod.intent.legs.length)} jambe(s)`;
 }
 
+/**
+ * Ce que le corps dit du drawdown, a la place de l'encadre d'avant (epic #122) :
+ * - au franchissement du seuil, l'encadre d'avant, avec le motif du run ;
+ * - a un palier plus profond, l'encadre dit le recul reel et le nouveau palier ;
+ * - un jour deja signale, la mention du run, en simple ligne de texte ;
+ * - sinon rien.
+ * Le palier se compare a la constante du noyau, pas a un litteral : le seuil n'a qu'un endroit.
+ */
+function alerteDrawdownEncadre(alerte: ReportDrawdownAlert): string {
+  if (alerte.status === 'SIGNALED') return `<p style="${MENTION}">${escape(alerte.mention)}</p>`;
+  if (alerte.status !== 'ACTIVE') return '';
+  const texte = alerte.tier.eq(DRAWDOWN_ALERT_THRESHOLD)
+    ? alerte.reason
+    : `recul ${signedPct(alerte.drawdown)} depuis le plus haut, nouveau palier ${palierPct(alerte.tier)}.`;
+  return `<div style="${ALERT}"><strong>ALERTE — </strong>${escape(texte)}</div>`;
+}
+
+/** Un palier, sans decimales : ce sont des multiples de 5 points (« -35 % »). */
+const palierPct = (palier: Decimal): string => `${palier.times(100).toFixed(0)} %`;
+
 /** Le rapport du §9. **Toujours un courrier**, `trigger NONE` compris. */
 export function renderDailyReport(input: DailyReportInput): DailyReportMail {
   const { run } = input;
 
-  const alerte =
-    run.drawdownAlert.status === 'ACTIVE'
-      ? `<div style="${ALERT}"><strong>ALERTE — </strong>${escape(run.drawdownAlert.reason)}</div>`
-      : '';
+  const alerte = alerteDrawdownEncadre(run.drawdownAlert);
 
   const jour = dayReturn(run, input.previous);
   const cumul = cumulativeReturn(run);

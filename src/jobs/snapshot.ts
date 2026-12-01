@@ -22,6 +22,7 @@ import {
 } from '../core/benchmark.js';
 import {
   DRAWDOWN_ALERT_THRESHOLD,
+  DRAWDOWN_FLOOR,
   decideDrawdownAlert,
   readSignaledTier,
 } from '../core/drawdown-alert.js';
@@ -462,6 +463,10 @@ function drawdownAlertOf(
     };
   }
   if (decision.kind === 'ALREADY_SIGNALED') {
+    // Au dernier palier (-95 %), le suivant (-105 %) serait sous -100 % : il n'existe pas, on ne l'annonce pas.
+    const prochain = decision.nextTier.lt(DRAWDOWN_FLOOR)
+      ? ''
+      : `, prochain palier a ${palierPct(decision.nextTier)}`;
     return {
       status: 'SIGNALED',
       drawdown: drawdown.drawdown,
@@ -469,7 +474,7 @@ function drawdownAlertOf(
       nextTier: decision.nextTier,
       mention:
         `Recul ${pct(drawdown.drawdown)} depuis le plus haut, sous le seuil d'alerte de ` +
-        `${palierPct(DRAWDOWN_ALERT_THRESHOLD)} : deja signale, prochain palier a ${palierPct(decision.nextTier)}.`,
+        `${palierPct(DRAWDOWN_ALERT_THRESHOLD)} : deja signale${prochain}.`,
     };
   }
   return { status: 'INACTIVE' };
