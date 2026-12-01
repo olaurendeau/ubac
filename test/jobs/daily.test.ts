@@ -1247,6 +1247,73 @@ describe('§6, §8 etape 7 — la photo du jour et l’alerte de drawdown', () =
   });
 });
 
+/** La veille, avec le palier que le run precedent a signale. */
+function veilleSignalee(total: string, palier: string): SnapshotRecord {
+  const base = veille(total);
+  return { ...base, benchmarks: { ...base.benchmarks, [PORTFOLIO_KEYS.signaledTier]: new Decimal(palier) } };
+}
+
+describe('epic #122 — le palier signale se porte d’un jour a l’autre (D4)', () => {
+  /*
+   * Un run abandonne a DECIDE a deja calcule et pousse l'alerte, mais n'ecrit
+   * aucune photo : le suivant relit la meme photo de la veille et re-signale.
+   */
+  it('un run abandonne a DECIDE ne pose pas le palier : le suivant re-signale', async () => {
+    const nonFini: CashFlowRecord = {
+      ...flux('2026-09-10', '1'),
+      amount: new Decimal(Number.NaN) as UsdcAmount,
+    };
+    const abandonne = harnais({ balances: HORS_BANDE, snapshot: veille('200000'), cashFlows: [nonFini] });
+    expect((await lance(abandonne)).status).toBe('ABORTED');
+    expect(evenements(abandonne)).toEqual(['DRAWDOWN', 'RUN_ABORTED']);
+    expect(abandonne.photos.has(RUN_DATE)).toBe(false);
+
+    const suivant = harnais({ balances: HORS_BANDE, snapshot: abandonne.photos.get(PRICED_ON) });
+    const result = complete(await lance(suivant));
+
+    expect(result.drawdownAlert.status).toBe('ACTIVE');
+    expect(evenements(suivant)).toContain('DRAWDOWN');
+    expect(suivant.photos.get(RUN_DATE)?.benchmarks[PORTFOLIO_KEYS.signaledTier]?.toFixed()).toBe('-0.45');
+  });
+
+  it('une panne sur recordSnapshot ne pose pas le palier : le suivant re-signale', async () => {
+    const enPanne = harnais({ balances: HORS_BANDE, snapshot: veille('200000'), panne: 'recordSnapshot' });
+    await expect(lance(enPanne)).rejects.toThrow(PANNE);
+    expect(enPanne.photos.has(RUN_DATE)).toBe(false);
+
+    const suivant = harnais({ balances: HORS_BANDE, snapshot: enPanne.photos.get(PRICED_ON) });
+    const result = complete(await lance(suivant));
+
+    expect(result.drawdownAlert.status).toBe('ACTIVE');
+    expect(evenements(suivant)).toContain('DRAWDOWN');
+    expect(suivant.photos.get(RUN_DATE)?.benchmarks[PORTFOLIO_KEYS.signaledTier]?.toFixed()).toBe('-0.45');
+  });
+
+  it('sous le seuil et deja signale : ni evenement DRAWDOWN ni marqueur dans le journal', async () => {
+    const h = harnais({ balances: HORS_BANDE, snapshot: veilleSignalee('140000', '-0.25') });
+    const result = complete(await lance(h));
+
+    expect(result.drawdownAlert.status).toBe('SIGNALED');
+    expect(evenements(h)).not.toContain('DRAWDOWN');
+    expect(h.lignes.some((l) => l.includes(DRAWDOWN_ALERT_MARKER))).toBe(false);
+    // L'etat est reporte tel quel dans la photo du jour.
+    expect(h.photos.get(RUN_DATE)?.benchmarks[PORTFOLIO_KEYS.signaledTier]?.toFixed()).toBe('-0.25');
+  });
+
+  it('la decision de production est la meme un jour d’alerte et un jour deja signale', async () => {
+    const alerte = harnais({ balances: HORS_BANDE, snapshot: veille('140000') });
+    const signale = harnais({ balances: HORS_BANDE, snapshot: veilleSignalee('140000', '-0.25') });
+    const jourAlerte = complete(await lance(alerte));
+    const jourSignale = complete(await lance(signale));
+
+    expect(jourAlerte.drawdownAlert.status).toBe('ACTIVE');
+    expect(jourSignale.drawdownAlert.status).toBe('SIGNALED');
+    const decisions = (r: typeof jourAlerte) => r.outcomes.map((o) => [o.strategy, o.isShadow, o.intent, o.verdict]);
+    expect(decisions(jourSignale)).toEqual(decisions(jourAlerte));
+    expect(jourSignale.outcomes.find((o) => !o.isShadow)?.intent.trigger).toBe('CASH_BAND');
+    expect([...signale.table.keys()]).toEqual([...alerte.table.keys()]);
+  });
+});
 
 // --- §9, le rapport quotidien ----------------------------------------------
 

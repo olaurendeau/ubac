@@ -20,7 +20,12 @@ import {
   SHARPE_WINDOW,
   timeWeightedReturn,
 } from '../core/benchmark.js';
-import { DRAWDOWN_ALERT_THRESHOLD } from '../core/drawdown-alert.js';
+import {
+  DRAWDOWN_ALERT_THRESHOLD,
+  decideDrawdownAlert,
+  readSignaledTier,
+} from '../core/drawdown-alert.js';
+import type { DrawdownAlertDecision } from '../core/drawdown-alert.js';
 import type { Holdings, PricedAsset, Prices } from '../core/portfolio.js';
 import type { IsoDate, UsdcAmount, Weights } from '../core/types.js';
 
@@ -57,7 +62,9 @@ import type { IsoDate, UsdcAmount, Weights } from '../core/types.js';
  *    Le maximum est idempotent, le produit ne l'est pas : rechainer l'indice sur
  *    une photo du jour deja prise compterait deux fois le rendement du jour. Un
  *    second run du meme jour ne reecrit donc rien et **relit** le drawdown que
- *    la photo porte, ce qui lui fait alerter comme le premier. Un rejeu d'un
+ *    la photo porte, ce qui lui fait alerter comme le premier. Le palier signale
+ *    suit la meme regle : la photo porte le palier d'apres le run et celui
+ *    d'entree, et le second run relit ce dernier (epic #122). Un rejeu d'un
  *    jour anterieur a une photo existante ne reecrit rien non plus : les photos
  *    posterieures ont ete chainees sur l'ancienne valeur. Compromis assume —
  *    entre une photo legerement perimee et un indice faux, la photo.
@@ -108,6 +115,18 @@ export const PORTFOLIO_KEYS = {
   peak: 'portfolio_twr_peak',
   /** Recul depuis ce plus-haut, negatif ou nul. **Absent** quand il n'existe pas. */
   drawdown: 'portfolio_drawdown',
+  /**
+   * Le palier le plus profond signale dans l'episode, **apres** ce run (epic
+   * #122). **Absente**, elle vaut « rien signale » : c'est aussi l'etat du jour
+   * du deploiement.
+   */
+  signaledTier: 'portfolio_drawdown_signaled_tier',
+  /**
+   * Le palier signale **a l'entree** du run : celui que la regle a lu pour
+   * decider. Seul un second run du meme jour le relit, pour rejouer la meme
+   * decision (D4). Absente quand rien n'etait signale a l'entree.
+   */
+  priorTier: 'portfolio_drawdown_prior_tier',
 } as const;
 
 /**
@@ -372,29 +391,88 @@ export { DRAWDOWN_ALERT_THRESHOLD };
  */
 export const DRAWDOWN_ALERT_MARKER = 'ALERTE_DRAWDOWN';
 
+/**
+ * Les trois jours possibles de l'alerte (epic #122) :
+ * - `ACTIVE` : un jour d'alerte, au franchissement du seuil ou a un nouveau
+ *   palier. `previousTier` est le palier signale a l'entree, absent s'il n'y en
+ *   avait pas. `sameDayReread` : un second run du meme jour rejoue la decision
+ *   du premier, qui a deja pu alerter.
+ * - `SIGNALED` : sous le seuil, sans nouveau palier : deja signale. `tier` est le
+ *   palier signale, `nextTier` le suivant, `mention` la ligne discrete du corps.
+ * - `INACTIVE` : au-dessus du seuil, ou recul indisponible.
+ */
 export type DrawdownAlert =
-  | { readonly status: 'ACTIVE'; readonly drawdown: Return; readonly reason: string }
+  | {
+      readonly status: 'ACTIVE';
+      readonly drawdown: Return;
+      readonly tier: Decimal;
+      readonly previousTier?: Decimal;
+      readonly sameDayReread: boolean;
+      readonly reason: string;
+    }
+  | {
+      readonly status: 'SIGNALED';
+      readonly drawdown: Return;
+      readonly tier: Decimal;
+      readonly nextTier: Decimal;
+      readonly mention: string;
+    }
   | { readonly status: 'INACTIVE' };
 
 const pct = (value: Decimal): string => `${value.times(100).toFixed(2)} %`;
+/** Un palier ou le seuil, sans decimales : ce sont des multiples de 5 points. */
+const palierPct = (value: Decimal): string => `${value.times(100).toFixed(0)} %`;
+
+/**
+ * Le palier signale que la photo precedente porte pour ce run. Une photo d'un
+ * jour anterieur donne le palier signale **apres** son run ; la photo du jour
+ * donne celui qu'elle avait lu **a l'entree**, pour que deux runs du meme jour
+ * decident pareil. Une cle absente ou illisible vaut « rien signale ».
+ */
+function priorTierOf(previous: SnapshotRecord | undefined, runDate: IsoDate): Decimal | undefined {
+  if (previous === undefined) return undefined;
+  const cle = previous.runDate === runDate ? PORTFOLIO_KEYS.priorTier : PORTFOLIO_KEYS.signaledTier;
+  return readSignaledTier(previous.benchmarks[cle]);
+}
 
 /**
  * L'alerte ne change **aucune decision** : la production appelle `decide()` comme
  * un jour sans alerte, les ombres aussi. Elle n'est portee que par le rapport,
- * l'alerte push et le journal du run.
+ * l'alerte push et le journal du run. La regle des paliers est celle du noyau ;
+ * ici on ne fait que la nourrir et la mettre en mots.
  */
-function drawdownAlertOf(drawdown: DrawdownState): DrawdownAlert {
+function drawdownAlertOf(
+  drawdown: DrawdownState,
+  decision: DrawdownAlertDecision,
+  sameDayReread: boolean,
+): DrawdownAlert {
   if (drawdown.status !== 'COMPUTED') return { status: 'INACTIVE' };
-  if (drawdown.drawdown.gt(DRAWDOWN_ALERT_THRESHOLD)) return { status: 'INACTIVE' };
-  return {
-    status: 'ACTIVE',
-    drawdown: drawdown.drawdown,
-    reason:
-      `${DRAWDOWN_ALERT_MARKER} : drawdown a ${pct(drawdown.drawdown)} depuis le plus haut, au seuil de ` +
-      `${pct(DRAWDOWN_ALERT_THRESHOLD)} ou au-dela (§6). Les reequilibrages continuent normalement : ` +
-      `un plongeon est le moment de continuer a acheter. Aucune vente : la decision de sortir ` +
-      `reste humaine.`,
-  };
+  if (decision.kind === 'ALERT') {
+    return {
+      status: 'ACTIVE',
+      drawdown: drawdown.drawdown,
+      tier: decision.tier,
+      ...(decision.previousTier === undefined ? {} : { previousTier: decision.previousTier }),
+      sameDayReread,
+      reason:
+        `${DRAWDOWN_ALERT_MARKER} : drawdown a ${pct(drawdown.drawdown)} depuis le plus haut, au seuil de ` +
+        `${pct(DRAWDOWN_ALERT_THRESHOLD)} ou au-dela (§6). Les reequilibrages continuent normalement : ` +
+        `un plongeon est le moment de continuer a acheter. Aucune vente : la decision de sortir ` +
+        `reste humaine.`,
+    };
+  }
+  if (decision.kind === 'ALREADY_SIGNALED') {
+    return {
+      status: 'SIGNALED',
+      drawdown: drawdown.drawdown,
+      tier: decision.tier,
+      nextTier: decision.nextTier,
+      mention:
+        `Recul ${pct(drawdown.drawdown)} depuis le plus haut, sous le seuil d'alerte de ` +
+        `${palierPct(DRAWDOWN_ALERT_THRESHOLD)} : deja signale, prochain palier a ${palierPct(decision.nextTier)}.`,
+    };
+  }
+  return { status: 'INACTIVE' };
 }
 
 // --- L'etape 7 ---------------------------------------------------------------
@@ -487,9 +565,21 @@ export function prepareSnapshot(input: SnapshotStepInput): SnapshotStep {
     });
   }
 
+  /*
+   * L'etat des paliers (epic #122). La regle est celle du noyau ; un recul
+   * indisponible lui est donne tel quel, et elle conserve le palier (D5).
+   * Chaque cle n'existe que si elle vaut quelque chose : une cle absente
+   * veut dire « rien signale », et n'est donc **pas** une lacune de benchmark.
+   * Elles ne partent en base qu'avec la photo, que `writeOf` decide.
+   */
+  const prior = priorTierOf(previous, runDate);
+  const decision = decideDrawdownAlert(prior, drawdown.status === 'COMPUTED' ? drawdown.drawdown : undefined);
+  if (decision.signaledAfter !== undefined) values[PORTFOLIO_KEYS.signaledTier] = decision.signaledAfter;
+  if (prior !== undefined) values[PORTFOLIO_KEYS.priorTier] = prior;
+
   return {
     drawdown,
-    drawdownAlert: drawdownAlertOf(drawdown),
+    drawdownAlert: drawdownAlertOf(drawdown, decision, previous?.runDate === runDate),
     benchmarks: values,
     gaps,
     write: writeOf(input, values, carried),

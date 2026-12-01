@@ -78,6 +78,7 @@ void [runDate, pricedOn, totalValue, weights, holdings, history, benchmarks, gap
 declare const dessine: Extract<Completed['drawdown'], { status: 'COMPUTED' }>;
 declare const sansDrawdown: Extract<Completed['drawdown'], { status: 'UNAVAILABLE' }>;
 declare const alerte: Extract<Completed['drawdownAlert'], { status: 'ACTIVE' }>;
+declare const signale: Extract<Completed['drawdownAlert'], { status: 'SIGNALED' }>;
 declare const libre: Extract<Completed['drawdownAlert'], { status: 'INACTIVE' }>;
 declare const resynchronise: Extract<Completed['resync'], { status: 'RESYNCHRONIZED' }>;
 declare const concordant: Extract<Completed['resync'], { status: 'NOT_NEEDED' }>;
@@ -89,12 +90,13 @@ const branches: readonly [
   ReportDrawdown,
   ReportDrawdownAlert,
   ReportDrawdownAlert,
+  ReportDrawdownAlert,
   ReportResync,
   ReportResync,
   ReportLiveRecompute,
   ReportLiveRecompute,
   ReportLiveRecompute,
-] = [dessine, sansDrawdown, alerte, libre, resynchronise, concordant, auMid, refuse2, alaCloture];
+] = [dessine, sansDrawdown, alerte, signale, libre, resynchronise, concordant, auMid, refuse2, alaCloture];
 void branches;
 
 /** V5 — une bougie du run est un jour de marche du rapport : seule sa date est lue. */

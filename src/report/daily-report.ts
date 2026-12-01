@@ -59,6 +59,13 @@ export type ReportDrawdown =
 
 export type ReportDrawdownAlert =
   | { readonly status: 'ACTIVE'; readonly drawdown: Decimal; readonly reason: string }
+  | {
+      readonly status: 'SIGNALED';
+      readonly drawdown: Decimal;
+      readonly tier: Decimal;
+      readonly nextTier: Decimal;
+      readonly mention: string;
+    }
   | { readonly status: 'INACTIVE' };
 
 /**
@@ -301,6 +308,8 @@ export const PORTFOLIO_KEYS = {
   index: 'portfolio_twr_index',
   peak: 'portfolio_twr_peak',
   drawdown: 'portfolio_drawdown',
+  signaledTier: 'portfolio_drawdown_signaled_tier',
+  priorTier: 'portfolio_drawdown_prior_tier',
 } as const;
 
 // --- Lecture des metriques --------------------------------------------------

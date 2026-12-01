@@ -82,6 +82,8 @@ function verdicts(
 const ALERTE_DD: Extract<DrawdownAlert, { status: 'ACTIVE' }> = {
   status: 'ACTIVE',
   drawdown: new Decimal('-0.27') as Return,
+  tier: new Decimal('-0.25'),
+  sameDayReread: false,
   reason: 'ALERTE_DRAWDOWN : drawdown a -27.00 % depuis le plus haut',
 };
 

@@ -986,8 +986,14 @@ async function executeRun(run: DailyRun, parti: ExecutionDeStrategie[]): Promise
   const cashFlows = (await ports.db.recentCashFlows(depuis)).map(toCashFlow);
 
   /*
-   * 4bis. La photo du jour, **calculee** ici et ecrite a l'etape 7 : la
-   * alerte de drawdown du §6 est connue des l'etape 5 : un abandon la porte.
+   * 4bis. La photo du jour, **calculee** ici et ecrite a l'etape 7 : l'alerte
+   * de drawdown du §6 est connue des l'etape 5, un abandon la porte.
+   *
+   * Le palier signale se lit dans cette meme photo precedente (epic #122) : il
+   * vient avec elle d'un jour a l'autre, et ne se pose qu'avec la photo ecrite
+   * a l'etape 7. Un run abandonne avant elle ne le pose donc pas, et le suivant
+   * re-signale (D4). Seul un jour d'alerte (`ACTIVE`) laisse sa trace dans le
+   * journal ; un jour deja signale (`SIGNALED`) n'a que sa mention au rapport.
    *
    * Seconde lecture de `latestSnapshot()` du run : la reconciliation lit la
    * meme ligne pour ses positions. Les faire partager une lecture demanderait de
