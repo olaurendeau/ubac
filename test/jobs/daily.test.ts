@@ -21,6 +21,7 @@ import type {
   TransitionToRecord,
 } from '../../src/adapters/db.js';
 import { PORTFOLIO_KEYS, DRAWDOWN_ALERT_MARKER } from '../../src/jobs/snapshot.js';
+import type { DrawdownAlert } from '../../src/jobs/snapshot.js';
 import type { DailyCandle, DailyWindow } from '../../src/adapters/market.js';
 import type { HttpOutcome, HttpRequest, HttpSend } from '../../src/adapters/http.js';
 import { RUN_MARKER, openHealthcheck } from '../../src/adapters/healthcheck.js';
@@ -1312,6 +1313,178 @@ describe('epic #122 — le palier signale se porte d’un jour a l’autre (D4)'
     expect(decisions(jourSignale)).toEqual(decisions(jourAlerte));
     expect(jourSignale.outcomes.find((o) => !o.isShadow)?.intent.trigger).toBe('CASH_BAND');
     expect([...signale.table.keys()]).toEqual([...alerte.table.keys()]);
+  });
+});
+
+/**
+ * Un portefeuille a la cible (40 / 30 / 30) pour une valeur totale entiere, aux cours
+ * du harnais (BTC 50 000, ETH 2 500). Il ne decide rien et ne reequilibre rien : seul le
+ * recul d'un jour a l'autre fait varier les pushes, pas la production.
+ */
+function alaCible(total: string): readonly AssetBalance[] {
+  const t = new Decimal(total);
+  return [
+    solde('BTC', t.times('0.4').div(50000).toFixed()),
+    solde('ETH', t.times('0.3').div(2500).toFixed()),
+    solde('USDC', t.times('0.3').toFixed()),
+  ];
+}
+
+/**
+ * La photo de la veille, reposee sur le sommet du premier jour : aux positions du jour (sans
+ * cela le run resynchronise sur divergence), a la valeur de J1 et a l'indice 1. Le recul du jour
+ * vaut alors exactement `total / 100000 - 1`, sans l'arrondi d'une chaine de quotients : seul
+ * l'etat des paliers, que la photo porte tel quel, vient de la veille.
+ */
+function auSommet(photo: SnapshotRecord, balances: readonly AssetBalance[]): SnapshotRecord {
+  const positions: Record<string, Quantity> = {};
+  for (const b of balances) positions[b.currency] = b.available;
+  return {
+    ...photo,
+    positions,
+    totalValueUsdc: new Decimal('100000') as UsdcAmount,
+    benchmarks: { ...photo.benchmarks, [PORTFOLIO_KEYS.index]: new Decimal('1'), [PORTFOLIO_KEYS.peak]: new Decimal('1') },
+  };
+}
+
+/** Un jour de l'exemple de l'epic : la date, la valeur totale du portefeuille, et ce que l'operateur doit voir. */
+interface JourEpic {
+  readonly nom: string;
+  readonly date: string;
+  readonly total: string;
+  /** Titre du push DRAWDOWN du jour, `undefined` si aucun. */
+  readonly titre?: string;
+  /** Le corps du push, ligne du palier precedent comprise. */
+  readonly precedent?: string;
+  /** Palier ecrit dans la photo, `undefined` : aucune cle. */
+  readonly palier?: string;
+  readonly statut: 'ACTIVE' | 'SIGNALED' | 'INACTIVE';
+}
+
+describe('epic #122 — l’exemple jour par jour : la colonne « Push » (J1 a J11)', () => {
+  const T0 = '100000';
+  const JOURS: readonly JourEpic[] = [
+    { nom: 'J1', date: '2026-09-01', total: T0, statut: 'INACTIVE' },
+    { nom: 'J2', date: '2026-09-02', total: '75010', statut: 'INACTIVE' },
+    {
+      nom: 'J3',
+      date: '2026-09-03',
+      total: '75000',
+      statut: 'ACTIVE',
+      titre: 'drawdown au seuil, reequilibrages maintenus',
+      palier: '-0.25',
+    },
+    { nom: 'J4', date: '2026-09-04', total: '73830', statut: 'SIGNALED', palier: '-0.25' },
+    {
+      nom: 'J5',
+      date: '2026-09-05',
+      total: '65000',
+      statut: 'ACTIVE',
+      titre: 'drawdown au palier -35 %, reequilibrages maintenus',
+      precedent: 'Palier precedent signale : -25 %.',
+      palier: '-0.35',
+    },
+    { nom: 'J6', date: '2026-09-06', total: '70000', statut: 'SIGNALED', palier: '-0.35' },
+    { nom: 'J7', date: '2026-09-07', total: '64000', statut: 'SIGNALED', palier: '-0.35' },
+    // J8 : recul indisponible, traite a part (aucune photo n'est ecrite).
+    { nom: 'J9', date: '2026-09-09', total: '76000', statut: 'INACTIVE' },
+    {
+      nom: 'J10',
+      date: '2026-09-10',
+      total: '53000',
+      statut: 'ACTIVE',
+      titre: 'drawdown au palier -45 %, reequilibrages maintenus',
+      palier: '-0.45',
+    },
+    {
+      nom: 'J11',
+      date: '2026-09-11',
+      total: '45000',
+      statut: 'ACTIVE',
+      titre: 'drawdown au palier -55 %, reequilibrages maintenus',
+      precedent: 'Palier precedent signale : -45 %.',
+      palier: '-0.55',
+    },
+  ];
+
+  /** Le harnais d'un jour, chaine sur la photo qu'on lui donne. */
+  function jour(date: string, total: string, veille: SnapshotRecord | undefined, sansIndice = false): Harnais {
+    const balances = alaCible(total);
+    if (veille === undefined) return harnais({ balances, runDate: date });
+    const reposee = auSommet(veille, balances);
+    const snapshot = sansIndice
+      ? { ...reposee, benchmarks: Object.fromEntries(Object.entries(reposee.benchmarks).filter(([cle]) => cle !== PORTFOLIO_KEYS.index)) }
+      : reposee;
+    return harnais({ balances, runDate: date, snapshot });
+  }
+
+  function verifie(j: JourEpic, h: Harnais, result: ReturnType<typeof complete>): void {
+    expect(result.drawdownAlert.status, j.nom).toBe(j.statut);
+    expect(evenements(h), j.nom).toEqual(j.titre === undefined ? [] : ['DRAWDOWN']);
+    expect(
+      h.lignes.some((l) => l.includes(DRAWDOWN_ALERT_MARKER)),
+      `${j.nom} : le marqueur du journal`,
+    ).toBe(j.titre !== undefined);
+    const push = h.pushes[0]?.payload;
+    if (j.titre !== undefined) {
+      expect(push?.title, j.nom).toBe(`Ubac ${j.date} — ${j.titre}`);
+      const lignes = push?.message.split('\n') ?? [];
+      expect(lignes.at(-1) === j.precedent, `${j.nom} : la ligne du palier precedent`).toBe(j.precedent !== undefined);
+      if (j.precedent === undefined) expect(push?.message, j.nom).not.toContain('Palier precedent');
+    }
+    expect(h.photos.get(j.date)?.benchmarks[PORTFOLIO_KEYS.signaledTier]?.toFixed(), j.nom).toBe(j.palier);
+  }
+
+  it('reproduit la colonne « Push » de l’epic, run par run', async () => {
+    let veille: SnapshotRecord | undefined;
+    let avantJ8: SnapshotRecord | undefined;
+    for (const j of JOURS) {
+      if (j.nom === 'J9') {
+        /*
+         * J8 : recul indisponible. L'indice de la veille est illisible, donc aucune photo n'est
+         * ecrite (D5) et J9 chaine sur celle de J7, palier -35 conserve.
+         */
+        const h8 = jour('2026-09-08', '64000', veille, true);
+        const j8 = complete(await lance(h8));
+        expect(j8.drawdown.status, 'J8').toBe('UNAVAILABLE');
+        expect(j8.drawdownAlert.status, 'J8').toBe('INACTIVE');
+        expect(evenements(h8), 'J8').toEqual([]);
+        expect(h8.lignes.some((l) => l.includes(DRAWDOWN_ALERT_MARKER)), 'J8').toBe(false);
+        expect(h8.photos.has('2026-09-08'), 'J8').toBe(false);
+        avantJ8 = veille;
+      }
+      if (j.nom === 'J10') {
+        // Le second run du meme jour : meme harnais, donc meme photo et meme journal des pushes.
+        const h = jour(j.date, j.total, veille);
+        const premier = complete(await lance(h));
+        verifie(j, h, premier);
+        const pushesDuPremier = h.pushes.length;
+        const second = complete(await lance(h));
+
+        // J10 bis : aucun second push DRAWDOWN, et la meme alerte relue.
+        expect(h.pushes, 'J10 bis').toHaveLength(pushesDuPremier);
+        expect(premier.drawdownAlert).toMatchObject({ status: 'ACTIVE', sameDayReread: false });
+        expect(second.drawdownAlert).toMatchObject({ status: 'ACTIVE', sameDayReread: true });
+        const { sameDayReread: _a, ...alertePremier } = premier.drawdownAlert as Extract<DrawdownAlert, { status: 'ACTIVE' }>;
+        const { sameDayReread: _b, ...alerteSecond } = second.drawdownAlert as Extract<DrawdownAlert, { status: 'ACTIVE' }>;
+        expect(alerteSecond).toEqual(alertePremier);
+        expect(h.photos.get(j.date)?.benchmarks[PORTFOLIO_KEYS.signaledTier]?.toFixed(), 'J10 bis').toBe('-0.45');
+        veille = h.photos.get(j.date);
+        continue;
+      }
+      const h = jour(j.date, j.total, j.nom === 'J9' ? avantJ8 : veille);
+      const result = complete(await lance(h));
+      verifie(j, h, result);
+      veille = h.photos.get(j.date);
+    }
+  });
+
+  it('J1 : le premier run n’a pas de recul, et ce n’est pas lu comme 0', async () => {
+    const h = jour('2026-09-01', T0, undefined);
+    const result = complete(await lance(h));
+    expect(result.drawdown.status).toBe('UNAVAILABLE');
+    expect(result.drawdownAlert.status).toBe('INACTIVE');
+    expect(evenements(h)).toEqual([]);
   });
 });
 

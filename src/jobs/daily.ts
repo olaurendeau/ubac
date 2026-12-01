@@ -293,8 +293,10 @@ type DailyOutcome =
       /**
        * Ce que le run savait de l'alerte de drawdown au moment d'abandonner. `INACTIVE`
        * pour un abandon anterieur a l'etape 4bis, qui la calcule ; l'abandon
-       * d'une strategie indecidable, lui, survient apres, et un drawdown au
-       * seuil ce jour-la doit alerter meme si le run s'arrete.
+       * d'une strategie indecidable, lui, survient apres, et un jour d'alerte
+       * (franchissement ou nouveau palier) doit alerter meme si le run s'arrete.
+       * Un abandon garde son alerte mais n'ecrit pas de photo : le palier n'est
+       * pas pose, et le run suivant re-signale (D4).
        */
       readonly drawdownAlert: DrawdownAlert;
       /**
@@ -1033,7 +1035,10 @@ async function executeRun(run: DailyRun, parti: ExecutionDeStrategie[]): Promise
     log(`abandon : ${decided.abort.reason}`);
     /*
      * Seul abandon posterieur a l'etape 4bis : l'alerte est connue, et un
-     * drawdown au seuil ce jour-la doit alerter meme si le run s'arrete la.
+     * franchissement ou un nouveau palier ce jour-la doit alerter meme si le run
+     * s'arrete la. Cet abandon n'ecrit pas de photo, donc ne pose pas le palier :
+     * le run suivant relit la meme veille et re-signale (D4, epic #122) — un push
+     * double vaut mieux qu'une alerte perdue.
      */
     return { status: 'ABORTED', runDate, abort: decided.abort, drawdownAlert: step.drawdownAlert, resync };
   }
@@ -1271,6 +1276,11 @@ function resume(execution: ExecutionDeStrategie): RebalanceExecuted {
  * Les alertes du run, envoyees une par une et dans l'ordre. **Sequentiel et non
  * en parallele** : l'ordre du catalogue est ce qui met le plus urgent en tete de
  * l'ecran verrouille, et un `Promise.all` le perdrait.
+ *
+ * Le push `DRAWDOWN` ne part qu'un jour d'alerte et une seule fois ce jour-la :
+ * `alertsFor` n'en rend aucun sous le seuil deja signale, ni au second run du
+ * meme jour. Si l'envoi echoue apres l'ecriture de la photo, il n'est **pas**
+ * renvoye : le mail porte l'alerte ce jour-la, sans nouvel etat a gerer.
  *
  * Aucun `try` ici, et c'est voulu : `notify` garantit de ne jamais rejeter. Un
  * echec revient donc en valeur, il est journalise sur sa propre ligne — **une
