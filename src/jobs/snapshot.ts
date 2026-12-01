@@ -20,6 +20,7 @@ import {
   SHARPE_WINDOW,
   timeWeightedReturn,
 } from '../core/benchmark.js';
+import { DRAWDOWN_ALERT_THRESHOLD } from '../core/drawdown-alert.js';
 import type { Holdings, PricedAsset, Prices } from '../core/portfolio.js';
 import type { IsoDate, UsdcAmount, Weights } from '../core/types.js';
 
@@ -358,8 +359,11 @@ function storedState(previous: SnapshotRecord, runDate: IsoDate): DrawdownState 
  * Decision du 2026-11-21 (§6.1 de la spec) : ce seuil ne suspend plus rien. Un
  * plongeon est une opportunite, c'est la que le rebalancement doit continuer
  * d'acheter. Il reste une alerte, et la decision de sortir reste humaine.
+ *
+ * Defini dans le noyau (`core/drawdown-alert.ts`, avec la regle des paliers) et
+ * re-exporte ici : une seule definition, les imports existants restent valables.
  */
-export const DRAWDOWN_ALERT_THRESHOLD = new Decimal('-0.25');
+export { DRAWDOWN_ALERT_THRESHOLD };
 
 /**
  * Marqueur en tete du texte de l'alerte, du rapport et du journal du run. Il
