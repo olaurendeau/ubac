@@ -18,7 +18,6 @@ import {
  */
 
 const d = (value: string): Decimal => new Decimal(value);
-const dd = (value: string): Decimal => d(value);
 
 /** Le palier signale apres le run, en chaine, pour comparer lisiblement. */
 function after(decision: DrawdownAlertDecision): string | undefined {
@@ -36,37 +35,44 @@ describe('constantes', () => {
 
 describe('tierOf, comparaison exacte et bornes incluses (D2)', () => {
   it('S1 : -0.25 pile est au palier -0.25', () => {
-    expect(tierOf(dd('-0.25'))?.toFixed()).toBe('-0.25');
+    expect(tierOf(d('-0.25'))?.toFixed()).toBe('-0.25');
   });
 
   it('S1 : -0.2499 et -0.24996 sont au-dessus du seuil, donc rien', () => {
-    expect(tierOf(dd('-0.2499'))).toBeUndefined();
-    expect(tierOf(dd('-0.24996'))).toBeUndefined();
+    expect(tierOf(d('-0.2499'))).toBeUndefined();
+    expect(tierOf(d('-0.24996'))).toBeUndefined();
   });
 
   it('un recul positif ou nul est au-dessus du seuil', () => {
-    expect(tierOf(dd('0'))).toBeUndefined();
-    expect(tierOf(dd('0.4'))).toBeUndefined();
+    expect(tierOf(d('0'))).toBeUndefined();
+    expect(tierOf(d('0.4'))).toBeUndefined();
   });
 
   it('rend le palier le plus profond atteint, bornes incluses', () => {
-    expect(tierOf(dd('-0.2617'))?.toFixed()).toBe('-0.25');
-    expect(tierOf(dd('-0.3499'))?.toFixed()).toBe('-0.25');
-    expect(tierOf(dd('-0.35'))?.toFixed()).toBe('-0.35');
-    expect(tierOf(dd('-0.45'))?.toFixed()).toBe('-0.45');
-    expect(tierOf(dd('-0.55'))?.toFixed()).toBe('-0.55');
-    expect(tierOf(dd('-0.47'))?.toFixed()).toBe('-0.45');
+    expect(tierOf(d('-0.2617'))?.toFixed()).toBe('-0.25');
+    expect(tierOf(d('-0.3499'))?.toFixed()).toBe('-0.25');
+    expect(tierOf(d('-0.35'))?.toFixed()).toBe('-0.35');
+    expect(tierOf(d('-0.45'))?.toFixed()).toBe('-0.45');
+    expect(tierOf(d('-0.55'))?.toFixed()).toBe('-0.55');
+    expect(tierOf(d('-0.47'))?.toFixed()).toBe('-0.45');
   });
 
   it('ne se laisse pas tromper par une valeur a un cheveu de la borne', () => {
-    expect(tierOf(dd('-0.34999999999999999999999999'))?.toFixed()).toBe('-0.25');
-    expect(tierOf(dd('-0.24999999999999999999999999'))).toBeUndefined();
-    expect(tierOf(dd('-0.35000000000000000000000001'))?.toFixed()).toBe('-0.35');
+    expect(tierOf(d('-0.34999999999999999999999999'))?.toFixed()).toBe('-0.25');
+    expect(tierOf(d('-0.24999999999999999999999999'))).toBeUndefined();
+    expect(tierOf(d('-0.35000000000000000000000001'))?.toFixed()).toBe('-0.35');
   });
 
-  it('un palier tres profond reste sur la grille, sans plafond', () => {
-    expect(tierOf(dd('-1'))?.toFixed()).toBe('-0.95');
-    expect(tierOf(dd('-12.34'))?.toFixed()).toBe('-12.25');
+  it('le palier le plus profond est celui de -100 %, le recul le plus bas possible', () => {
+    expect(tierOf(d('-1'))?.toFixed()).toBe('-0.95');
+    expect(tierOf(d('-0.9501'))?.toFixed()).toBe('-0.95');
+  });
+
+  it('un recul sous -100 % est impossible : pas de palier, et surtout pas de boucle', () => {
+    expect(tierOf(d('-1.0000001'))).toBeUndefined();
+    expect(tierOf(d('-12.34'))).toBeUndefined();
+    expect(tierOf(d('-1e19'))).toBeUndefined();
+    expect(tierOf(d('-1e300'))).toBeUndefined();
   });
 
   it('un recul non fini ne donne rien', () => {
@@ -92,6 +98,19 @@ describe('readSignaledTier (D4)', () => {
     expect(readSignaledTier('-0.30')).toBeUndefined();
   });
 
+  it('un etat a un cheveu de la grille, arrondi par la soustraction, donne rien (D4)', () => {
+    expect(readSignaledTier('-0.35000000000000000000000001')).toBeUndefined();
+    expect(readSignaledTier('-0.44999999999999999999999999')).toBeUndefined();
+    expect(readSignaledTier(d('-0.25000000000000000000000001'))).toBeUndefined();
+  });
+
+  it('un palier plus profond que celui de -100 % donne rien, sans boucle', () => {
+    expect(readSignaledTier('-0.95')?.toFixed()).toBe('-0.95');
+    expect(readSignaledTier('-1.05')).toBeUndefined();
+    expect(readSignaledTier('-1e19')).toBeUndefined();
+    expect(readSignaledTier(-1e300)).toBeUndefined();
+  });
+
   it('+0.10 et -0.20, au-dessus du seuil, donnent rien', () => {
     expect(readSignaledTier('0.10')).toBeUndefined();
     expect(readSignaledTier('-0.20')).toBeUndefined();
@@ -111,7 +130,7 @@ describe('readSignaledTier (D4)', () => {
 
 describe('decideDrawdownAlert', () => {
   it('S1 : -0.25 sans palier signale alerte au palier -0.25, sans palier precedent', () => {
-    const decision = decideDrawdownAlert(undefined, dd('-0.25'));
+    const decision = decideDrawdownAlert(undefined, d('-0.25'));
     expect(decision.kind).toBe('ALERT');
     if (decision.kind !== 'ALERT') return;
     expect(decision.tier.toFixed()).toBe('-0.25');
@@ -120,13 +139,13 @@ describe('decideDrawdownAlert', () => {
   });
 
   it('S1 : -0.2499 et -0.24996 n alertent pas', () => {
-    expect(decideDrawdownAlert(undefined, dd('-0.2499')).kind).toBe('REARMED');
-    expect(decideDrawdownAlert(undefined, dd('-0.24996')).kind).toBe('REARMED');
+    expect(decideDrawdownAlert(undefined, d('-0.2499')).kind).toBe('REARMED');
+    expect(decideDrawdownAlert(undefined, d('-0.24996')).kind).toBe('REARMED');
   });
 
   it('S2 : -0.2617 et -0.3499 apres le palier -0.25 sont deja signales', () => {
     for (const value of ['-0.2617', '-0.3499']) {
-      const decision = decideDrawdownAlert(d('-0.25'), dd(value));
+      const decision = decideDrawdownAlert(d('-0.25'), d(value));
       expect(decision.kind).toBe('ALREADY_SIGNALED');
       if (decision.kind !== 'ALREADY_SIGNALED') return;
       expect(decision.tier.toFixed()).toBe('-0.25');
@@ -137,7 +156,7 @@ describe('decideDrawdownAlert', () => {
 
   it('S2 : -0.30 puis -0.36 apres le palier -0.35 sont deja signales (D1)', () => {
     for (const value of ['-0.30', '-0.36']) {
-      const decision = decideDrawdownAlert(d('-0.35'), dd(value));
+      const decision = decideDrawdownAlert(d('-0.35'), d(value));
       expect(decision.kind).toBe('ALREADY_SIGNALED');
       if (decision.kind !== 'ALREADY_SIGNALED') return;
       expect(decision.tier.toFixed()).toBe('-0.35');
@@ -153,7 +172,7 @@ describe('decideDrawdownAlert', () => {
       ['-0.45', '-0.55'],
     ];
     for (const [prior, value] of cases) {
-      const decision = decideDrawdownAlert(d(prior), dd(value));
+      const decision = decideDrawdownAlert(d(prior), d(value));
       expect(decision.kind).toBe('ALERT');
       if (decision.kind !== 'ALERT') return;
       expect(decision.tier.toFixed()).toBe(value);
@@ -163,25 +182,25 @@ describe('decideDrawdownAlert', () => {
   });
 
   it('S3 : le saut de -0.20 a -0.47 donne une seule alerte, au palier -0.45', () => {
-    const veille = decideDrawdownAlert(undefined, dd('-0.20'));
+    const veille = decideDrawdownAlert(undefined, d('-0.20'));
     expect(veille.kind).toBe('REARMED');
-    const saut = decideDrawdownAlert(veille.signaledAfter, dd('-0.47'));
+    const saut = decideDrawdownAlert(veille.signaledAfter, d('-0.47'));
     expect(saut.kind).toBe('ALERT');
     if (saut.kind !== 'ALERT') return;
     expect(saut.tier.toFixed()).toBe('-0.45');
     expect(saut.previousTier).toBeUndefined();
 
-    const suite = decideDrawdownAlert(saut.signaledAfter, dd('-0.50'));
+    const suite = decideDrawdownAlert(saut.signaledAfter, d('-0.50'));
     expect(suite.kind).toBe('ALREADY_SIGNALED');
     if (suite.kind !== 'ALREADY_SIGNALED') return;
     expect(suite.nextTier.toFixed()).toBe('-0.55');
 
-    const palier = decideDrawdownAlert(suite.signaledAfter, dd('-0.55'));
+    const palier = decideDrawdownAlert(suite.signaledAfter, d('-0.55'));
     expect(palier.kind).toBe('ALERT');
   });
 
   it('un saut de plusieurs paliers depuis un palier signale garde ce palier en precedent', () => {
-    const decision = decideDrawdownAlert(d('-0.25'), dd('-0.57'));
+    const decision = decideDrawdownAlert(d('-0.25'), d('-0.57'));
     expect(decision.kind).toBe('ALERT');
     if (decision.kind !== 'ALERT') return;
     expect(decision.tier.toFixed()).toBe('-0.55');
@@ -189,11 +208,11 @@ describe('decideDrawdownAlert', () => {
   });
 
   it('S4 : -0.2499 rearme, puis -0.25 re-signale au palier -0.25', () => {
-    const rearme = decideDrawdownAlert(d('-0.35'), dd('-0.2499'));
+    const rearme = decideDrawdownAlert(d('-0.35'), d('-0.2499'));
     expect(rearme.kind).toBe('REARMED');
     expect(after(rearme)).toBeUndefined();
 
-    const resignale = decideDrawdownAlert(rearme.signaledAfter, dd('-0.25'));
+    const resignale = decideDrawdownAlert(rearme.signaledAfter, d('-0.25'));
     expect(resignale.kind).toBe('ALERT');
     if (resignale.kind !== 'ALERT') return;
     expect(resignale.tier.toFixed()).toBe('-0.25');
@@ -207,23 +226,39 @@ describe('decideDrawdownAlert', () => {
     expect(decideDrawdownAlert(undefined, undefined).signaledAfter).toBeUndefined();
   });
 
+  it('un recul sous -100 % est impossible : traite comme indisponible, prior conserve', () => {
+    for (const drawdown of ['-1.0000001', '-1.5', '-12.34', '-1e19', '-1e300']) {
+      const decision = decideDrawdownAlert(d('-0.35'), d(drawdown));
+      expect([drawdown, decision.kind, after(decision)]).toEqual([drawdown, 'UNKNOWN', '-0.35']);
+    }
+    expect(decideDrawdownAlert(undefined, d('-1e19'))).toEqual({
+      kind: 'UNKNOWN',
+      signaledAfter: undefined,
+    });
+  });
+
+  it('un recul de -100 % pile est possible : alerte au palier -0.95', () => {
+    const decision = decideDrawdownAlert(undefined, d('-1'));
+    expect([decision.kind, after(decision)]).toEqual(['ALERT', '-0.95']);
+  });
+
   it('D5 : un recul non fini est traite comme indisponible, pas comme 0', () => {
     expect(decideDrawdownAlert(d('-0.25'), new Decimal(NaN)).kind).toBe('UNKNOWN');
     expect(decideDrawdownAlert(d('-0.25'), new Decimal(-Infinity)).kind).toBe('UNKNOWN');
   });
 
   it('D4 : un second run du meme jour, avec le meme etat lu, rend la meme decision', () => {
-    const premier = decideDrawdownAlert(undefined, dd('-0.47'));
-    const second = decideDrawdownAlert(undefined, dd('-0.47'));
+    const premier = decideDrawdownAlert(undefined, d('-0.47'));
+    const second = decideDrawdownAlert(undefined, d('-0.47'));
     expect(second).toEqual(premier);
   });
 
   it('D1 : -0.36 -> -0.30 -> -0.36 ne re-signale pas dans l episode', () => {
-    const j1 = decideDrawdownAlert(undefined, dd('-0.36'));
+    const j1 = decideDrawdownAlert(undefined, d('-0.36'));
     expect(j1.kind).toBe('ALERT');
-    const j2 = decideDrawdownAlert(j1.signaledAfter, dd('-0.30'));
+    const j2 = decideDrawdownAlert(j1.signaledAfter, d('-0.30'));
     expect(j2.kind).toBe('ALREADY_SIGNALED');
-    const j3 = decideDrawdownAlert(j2.signaledAfter, dd('-0.36'));
+    const j3 = decideDrawdownAlert(j2.signaledAfter, d('-0.36'));
     expect(j3.kind).toBe('ALREADY_SIGNALED');
     expect(after(j3)).toBe('-0.35');
   });
@@ -254,7 +289,7 @@ describe("l'exemple J1 a J11 de l'epic, joue comme un pli", () => {
     for (const jour of JOURS) {
       const decision = decideDrawdownAlert(
         prior,
-        jour.drawdown === undefined ? undefined : dd(jour.drawdown),
+        jour.drawdown === undefined ? undefined : d(jour.drawdown),
       );
       expect([jour.jour, decision.kind, after(decision)]).toEqual([
         jour.jour,
@@ -267,21 +302,21 @@ describe("l'exemple J1 a J11 de l'epic, joue comme un pli", () => {
 
   it('J10 bis : un second run le meme jour relit le meme etat et ne fait pas avancer', () => {
     const avantJ10 = undefined;
-    const premier = decideDrawdownAlert(avantJ10, dd('-0.47'));
-    const second = decideDrawdownAlert(avantJ10, dd('-0.47'));
+    const premier = decideDrawdownAlert(avantJ10, d('-0.47'));
+    const second = decideDrawdownAlert(avantJ10, d('-0.47'));
     expect(second).toEqual(premier);
     expect(after(second)).toBe('-0.45');
   });
 });
 
 describe('proprietes', () => {
-  /** Un recul en dix-millioniemes, de -150 % a +50 %, sans passer par un flottant. */
+  /** Un recul en millioniemes, de -100 % a +50 %, sans passer par un flottant. */
   const drawdownArb = fc
-    .integer({ min: -1_500_000, max: 500_000 })
+    .integer({ min: -1_000_000, max: 500_000 })
     .map((n) => new Decimal(n).div(1_000_000));
 
   const underThresholdArb = fc
-    .integer({ min: -1_500_000, max: -250_000 })
+    .integer({ min: -1_000_000, max: -250_000 })
     .map((n) => new Decimal(n).div(1_000_000));
 
   it('le palier est sur la grille seuil - k x pas et au plus egal au seuil', () => {
