@@ -1,4 +1,7 @@
+import type { Decimal } from 'decimal.js';
+
 import type { Alert, AlertEvent, AlertPriority } from '../adapters/notifier.js';
+import { DRAWDOWN_ALERT_THRESHOLD } from '../core/drawdown-alert.js';
 import type { IsoDate, Rejection, StrategyName, UsdcAmount, Verdict } from '../core/types.js';
 import type { Resynchronization } from './reconcile.js';
 import type { DrawdownAlert } from './snapshot.js';
@@ -52,6 +55,12 @@ import type { DrawdownAlert } from './snapshot.js';
  * `core/types.ts` separe les deux listes precisement pour qu'on ne les confonde
  * pas. Les confondre donnerait un push quasi quotidien, donc un operateur qui
  * apprend a ignorer ses alertes.
+ *
+ * Le drawdown n'alerte pas tous les jours sous le seuil, mais **au franchissement
+ * de -25 % et a chaque palier plus profond de 10 points** (epic #122). Un jour
+ * deja signale (`SIGNALED`), au-dessus du seuil ou sans recul calculable (`INACTIVE`)
+ * ne pousse rien ; un second run du meme jour (`sameDayReread`) ne renvoie pas
+ * le push du premier. Le titre nomme le palier, et le corps le palier precedent.
  *
  * Un run qui conclut sans rien de tout cela ne produit **aucune** alerte. Le
  * silence est le cas nominal ; c'est le healthcheck externe, au lot suivant, qui
@@ -248,6 +257,24 @@ function ditParLeRapport(input: AlertInput): boolean {
   return input.resync.status === 'RESYNCHRONIZED' && input.resync.explainedByFlows && input.ending.status === 'COMPLETED';
 }
 
+/** Un palier en pourcentage entier, calcule en Decimal : `-0.35` s'ecrit `-35 %`. */
+function palier(tier: Decimal): string {
+  return `${tier.times(100).toFixed(0)} %`;
+}
+
+/**
+ * Le push d'un jour d'alerte de drawdown. Au franchissement du seuil (palier -25)
+ * le titre est celui d'avant les paliers ; a un palier plus profond il le nomme.
+ * Le corps reprend le motif de `snapshot.ts`, suivi du palier precedemment signale
+ * quand il y en a un : un saut de plusieurs paliers depuis un etat vierge n'en a
+ * pas, et n'ecrit donc pas la ligne.
+ */
+function drawdown(runDate: IsoDate, active: Extract<DrawdownAlert, { status: 'ACTIVE' }>): Alert {
+  const titre = active.tier.eq(DRAWDOWN_ALERT_THRESHOLD) ? 'drawdown au seuil' : `drawdown au palier ${palier(active.tier)}`;
+  const precedent = active.previousTier === undefined ? '' : `\nPalier precedent signale : ${palier(active.previousTier)}.`;
+  return alert(runDate, 'DRAWDOWN', `Ubac ${runDate} — ${titre}, reequilibrages maintenus`, `${active.reason}${precedent}`);
+}
+
 /**
  * Toutes les alertes d'un run, dans l'ordre du catalogue. L'ordre sort du tri
  * et non d'une liste recopiee a la main : ajouter une entree au catalogue la
@@ -276,22 +303,23 @@ export function alertsFor(input: AlertInput): readonly Alert[] {
     );
   }
 
-  if (input.drawdownAlert.status === 'ACTIVE') {
+  if (input.drawdownAlert.status === 'ACTIVE' && !input.drawdownAlert.sameDayReread) {
     /*
      * Le texte vient de `snapshot.ts` et n'est pas reecrit ici : c'est celui du
      * journal du run et de l'encadre du rapport (la ligne de `decisions` ne le
      * porte plus). Une seule source, donc l'alerte, le journal et le rapport ne
      * peuvent pas raconter deux chiffres differents — et le seuil
      * reste celui du §6, borne incluse, sans qu'un second seuil existe.
+     *
+     * Le push ne part qu'un jour d'alerte (franchissement ou nouveau palier) :
+     * `SIGNALED` et `INACTIVE` ne produisent rien, et un second run du meme jour
+     * (`sameDayReread`) rejoue la decision du premier sans renvoyer son push.
+     * Cela ne retire que `DRAWDOWN` ; les autres alertes du run partent comme
+     * avant. Un abandon a `DECIDE` garde son alerte mais n'ecrit pas de photo :
+     * le run suivant relit la meme veille, donc re-signale — un push double
+     * vaut mieux qu'une alerte perdue (D4).
      */
-    alerts.push(
-      alert(
-        input.runDate,
-        'DRAWDOWN',
-        `Ubac ${input.runDate} — drawdown au seuil, reequilibrages maintenus`,
-        input.drawdownAlert.reason,
-      ),
-    );
+    alerts.push(drawdown(input.runDate, input.drawdownAlert));
   }
 
   if (input.resync.status === 'RESYNCHRONIZED' && !ditParLeRapport(input)) {
