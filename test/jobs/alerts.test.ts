@@ -199,6 +199,32 @@ describe('le silence est le cas nominal', () => {
     expect(alertsFor(entree({ drawdownAlert: { status: 'INACTIVE' } }))).toEqual([]);
   });
 
+  /*
+   * Epic #122 : `SIGNALED` (sous le seuil, deja signale) est un jour sans alerte,
+   * et un second run du meme jour ne renvoie pas le push du premier.
+   */
+  it('n’alerte pas au drawdown un jour deja signale', () => {
+    const signale: DrawdownAlert = {
+      status: 'SIGNALED',
+      drawdown: new Decimal('-0.2617') as Return,
+      tier: new Decimal('-0.25'),
+      nextTier: new Decimal('-0.35'),
+      mention: 'Recul -26.17 % depuis le plus haut',
+    };
+    expect(alertsFor(entree({ drawdownAlert: signale }))).toEqual([]);
+  });
+
+  it('n’alerte pas au drawdown sur la relecture du meme jour, et ne touche pas aux autres alertes', () => {
+    const relecture = { ...ALERTE_DD, sameDayReread: true };
+    expect(alertsFor(entree({ drawdownAlert: relecture }))).toEqual([]);
+
+    const avecAutres = { ending: abandon('DECIDE'), resync: RESYNCHRONISE, executed: [parti()] };
+    const premier = alertsFor(entree({ ...avecAutres, drawdownAlert: ALERTE_DD }));
+    const second = alertsFor(entree({ ...avecAutres, drawdownAlert: relecture }));
+    expect(evenements(premier)).toEqual(['REBALANCE_EXECUTED', 'DRAWDOWN', 'RECONCILIATION_DRIFT', 'RUN_ABORTED']);
+    expect(second).toEqual(premier.filter((a) => a.event !== 'DRAWDOWN'));
+  });
+
   it('n’alerte pas d’un reequilibrage execute quand la liste est vide', () => {
     expect(evenements(alertsFor(entree({ executed: [] })))).not.toContain('REBALANCE_EXECUTED');
   });
@@ -421,9 +447,51 @@ describe('ce que porte chaque alerte', () => {
    * du run et du rapport (la ligne de `decisions` ne le porte plus). Une seule
    * source, donc l'alerte et le rapport ne peuvent pas raconter deux chiffres differents.
    */
-  it('reprend mot pour mot le motif d’alerte', () => {
+  it('reprend mot pour mot le motif d’alerte, sans palier precedent au franchissement', () => {
     const alerts = alertsFor(entree({ drawdownAlert: ALERTE_DD }));
     expect(alerts[0]?.body).toBe(ALERTE_DD.reason);
+  });
+
+  describe('le palier du push drawdown (epic #122)', () => {
+    const auPalier = (tier: string, previousTier?: string): AlertInput =>
+      entree({
+        drawdownAlert: {
+          ...ALERTE_DD,
+          drawdown: new Decimal('-0.364') as Return,
+          tier: new Decimal(tier),
+          ...(previousTier === undefined ? {} : { previousTier: new Decimal(previousTier) }),
+        },
+      });
+
+    it('au palier -25, le titre reste celui du seuil', () => {
+      const [drawdown] = alertsFor(auPalier('-0.25'));
+      expect(drawdown?.title).toBe(`Ubac ${RUN_DATE} — drawdown au seuil, reequilibrages maintenus`);
+    });
+
+    it('a un palier plus profond, le titre nomme le palier en pourcentage entier', () => {
+      expect(alertsFor(auPalier('-0.35', '-0.25'))[0]?.title).toBe(
+        `Ubac ${RUN_DATE} — drawdown au palier -35 %, reequilibrages maintenus`,
+      );
+      expect(alertsFor(auPalier('-0.45', '-0.35'))[0]?.title).toBe(
+        `Ubac ${RUN_DATE} — drawdown au palier -45 %, reequilibrages maintenus`,
+      );
+      expect(alertsFor(auPalier('-1', '-0.95'))[0]?.title).toBe(
+        `Ubac ${RUN_DATE} — drawdown au palier -100 %, reequilibrages maintenus`,
+      );
+    });
+
+    it('le corps reprend le motif puis le palier precedent signale, quand il existe', () => {
+      const [drawdown] = alertsFor(auPalier('-0.35', '-0.25'));
+      expect(drawdown?.body).toBe(`${ALERTE_DD.reason}\nPalier precedent signale : -25 %.`);
+      expect(alertsFor(auPalier('-0.55', '-0.45'))[0]?.body).toBe(`${ALERTE_DD.reason}\nPalier precedent signale : -45 %.`);
+    });
+
+    it('un saut de -20 % a -47 % : palier -45, sans precedent, donc sans ligne', () => {
+      const [drawdown] = alertsFor(auPalier('-0.45'));
+      expect(drawdown?.title).toBe(`Ubac ${RUN_DATE} — drawdown au palier -45 %, reequilibrages maintenus`);
+      expect(drawdown?.body).toBe(ALERTE_DD.reason);
+      expect(drawdown?.body).not.toContain('Palier precedent');
+    });
   });
 
   /*
