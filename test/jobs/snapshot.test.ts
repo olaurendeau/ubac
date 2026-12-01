@@ -6,7 +6,7 @@ import type { DailyCandle } from '../../src/adapters/market.js';
 import { expectedCalendar } from '../../src/fixture/normalise.js';
 import type { Holdings, PricedAsset } from '../../src/core/portfolio.js';
 import type { Price, Quantity, UsdcAmount, Weight, Weights } from '../../src/core/types.js';
-import type { SnapshotStepInput } from '../../src/jobs/snapshot.js';
+import type { SnapshotStep, SnapshotStepInput } from '../../src/jobs/snapshot.js';
 import {
   DRAWDOWN_ALERT_THRESHOLD,
   HOLD_5050_KEYS,
@@ -405,5 +405,264 @@ describe('etape 7 — les benchmarks sont consommes, pas recalcules', () => {
   it('n’ecrit ni courbe ladder ni courbe dca', () => {
     const step = prepareSnapshot(entree({ history: MOUVANT }));
     expect(Object.keys(step.benchmarks).filter((k) => /ladder|dca/.test(k))).toEqual([]);
+  });
+});
+
+// --- Les paliers de l'alerte (epic #122) ------------------------------------
+
+const PALIER = PORTFOLIO_KEYS.signaledTier;
+const PRECEDENT = PORTFOLIO_KEYS.priorTier;
+
+/** Un jour de la chaine : `previous` est la photo posee la veille, ou rien. */
+function jour(
+  runDate: string,
+  total: string,
+  previous: SnapshotRecord | undefined,
+): { readonly step: SnapshotStep; readonly photo: SnapshotRecord | undefined } {
+  const step = prepareSnapshot(
+    entree({
+      runDate,
+      runInstant: new Date(`${runDate}T07:00:00.000Z`),
+      totalValue: usdc(total),
+      previous,
+    }),
+  );
+  return { step, photo: step.write.status === 'TO_RECORD' ? step.write.record : undefined };
+}
+
+const cle = (record: SnapshotRecord | undefined, key: string): string | undefined =>
+  record?.benchmarks[key]?.toFixed();
+
+/** Le palier et le precedent d'un jour d'alerte, ou `undefined` un autre jour. */
+const palierDe = (step: SnapshotStep): string | undefined =>
+  step.drawdownAlert.status === 'ACTIVE' ? step.drawdownAlert.tier.toFixed() : undefined;
+const precedentDe = (step: SnapshotStep): string | undefined =>
+  step.drawdownAlert.status === 'ACTIVE' ? step.drawdownAlert.previousTier?.toFixed() : undefined;
+
+describe('la chaine de photos porte le palier signale (J1 a J11)', () => {
+  /*
+   * Chaque jour part de la photo que le precedent a ecrite, sans rien d'autre :
+   * c'est tout ce que la base garde d'un jour a l'autre. La colonne « palier
+   * signale » de l'epic est celle de `PALIER`, relue dans la photo.
+   */
+  it('les cles ecrites jour par jour suivent le tableau de l’epic', () => {
+    const j1 = jour('2026-09-12', '100000', undefined);
+    // Premier run : aucune cle de palier, et le recul indisponible n'est pas 0.
+    expect(j1.photo?.benchmarks).not.toHaveProperty(PALIER);
+    expect(j1.photo?.benchmarks).not.toHaveProperty(PRECEDENT);
+    expect(j1.photo?.benchmarks).not.toHaveProperty(PORTFOLIO_KEYS.drawdown);
+    expect(j1.step.drawdownAlert.status).toBe('INACTIVE');
+
+    const j2 = jour('2026-09-13', '75010', j1.photo);
+    expect(j2.step.drawdownAlert.status).toBe('INACTIVE');
+    expect(cle(j2.photo, PALIER)).toBeUndefined();
+
+    const j3 = jour('2026-09-14', '75000', j2.photo);
+    expect(j3.step.drawdownAlert).toMatchObject({ status: 'ACTIVE', sameDayReread: false });
+    expect(palierDe(j3.step)).toBe('-0.25');
+    expect(j3.step.drawdownAlert).not.toHaveProperty('previousTier');
+    expect(cle(j3.photo, PALIER)).toBe('-0.25');
+    expect(j3.photo?.benchmarks).not.toHaveProperty(PRECEDENT);
+
+    const j4 = jour('2026-09-15', '73830', j3.photo);
+    expect(j4.step.drawdownAlert.status).toBe('SIGNALED');
+    expect(cle(j4.photo, PALIER)).toBe('-0.25');
+    expect(cle(j4.photo, PRECEDENT)).toBe('-0.25');
+
+    const j5 = jour('2026-09-16', '65000', j4.photo);
+    expect(palierDe(j5.step)).toBe('-0.35');
+    expect(precedentDe(j5.step)).toBe('-0.25');
+    expect(cle(j5.photo, PALIER)).toBe('-0.35');
+    expect(cle(j5.photo, PRECEDENT)).toBe('-0.25');
+
+    const j6 = jour('2026-09-17', '70000', j5.photo);
+    expect(j6.step.drawdownAlert.status).toBe('SIGNALED');
+    expect(cle(j6.photo, PALIER)).toBe('-0.35');
+
+    const j7 = jour('2026-09-18', '64000', j6.photo);
+    expect(j7.step.drawdownAlert.status).toBe('SIGNALED');
+    expect(cle(j7.photo, PALIER)).toBe('-0.35');
+
+    // J8 : une valeur negative rend le recul indisponible (FLOW_EXCEEDS_VALUE) :
+    // pas de photo (D5), l'etat n'est pas touche.
+    const j8 = jour('2026-09-19', '-1', j7.photo);
+    expect(j8.step.drawdown.status).toBe('UNAVAILABLE');
+    expect(j8.step.drawdownAlert.status).toBe('INACTIVE');
+    expect(j8.photo).toBeUndefined();
+
+    // J9 relit la photo de J7, plus ancienne, et son palier : il se rearme.
+    const j9 = jour('2026-09-20', '76000', j7.photo);
+    expect(j9.step.drawdownAlert.status).toBe('INACTIVE');
+    expect(cle(j9.photo, PALIER)).toBeUndefined();
+    expect(cle(j9.photo, PRECEDENT)).toBe('-0.35');
+
+    const j10 = jour('2026-09-21', '53000', j9.photo);
+    expect(palierDe(j10.step)).toBe('-0.45');
+    expect(j10.step.drawdownAlert).not.toHaveProperty('previousTier');
+    expect(cle(j10.photo, PALIER)).toBe('-0.45');
+    expect(j10.photo?.benchmarks).not.toHaveProperty(PRECEDENT);
+
+    // J10 bis : le meme jour, la meme decision, rien d'ecrit.
+    const j10bis = jour('2026-09-21', '53000', j10.photo);
+    expect(j10bis.step.drawdownAlert).toEqual({ ...j10.step.drawdownAlert, sameDayReread: true });
+    expect(j10bis.step.write).toMatchObject({ status: 'SKIPPED', code: 'ALREADY_SNAPSHOTTED' });
+
+    // -55,01 % et non -55,00 % : l'indice se chaine sur 20 chiffres, et trois
+    // produits de suite le laissent a 2e-20 de la borne, du mauvais cote.
+    const j11 = jour('2026-09-22', '44990', j10.photo);
+    expect(palierDe(j11.step)).toBe('-0.55');
+    expect(cle(j11.photo, PALIER)).toBe('-0.55');
+    expect(cle(j11.photo, PRECEDENT)).toBe('-0.45');
+  });
+
+  it('la mention d’un jour deja signale porte exactement les mots de l’epic', () => {
+    const j3 = jour('2026-09-14', '75000', jour('2026-09-12', '100000', undefined).photo);
+    const j4 = jour('2026-09-15', '73830', j3.photo);
+
+    expect(j4.step.drawdownAlert).toMatchObject({
+      status: 'SIGNALED',
+      mention:
+        "Recul -26.17 % depuis le plus haut, sous le seuil d'alerte de -25 % : deja signale, prochain palier a -35 %.",
+    });
+    const alerte = j4.step.drawdownAlert;
+    expect(alerte.status === 'SIGNALED' && alerte.tier.toFixed()).toBe('-0.25');
+    expect(alerte.status === 'SIGNALED' && alerte.nextTier.toFixed()).toBe('-0.35');
+    expect(alerte.status === 'SIGNALED' && alerte.drawdown.toFixed(4)).toBe('-0.2617');
+  });
+
+  it('le texte d’un jour d’alerte garde le marqueur', () => {
+    const j2 = jour('2026-09-13', '65000', jour('2026-09-12', '100000', undefined).photo);
+    const alerte = j2.step.drawdownAlert;
+    expect(alerte.status === 'ACTIVE' && alerte.reason).toContain(DRAWDOWN_ALERT_MARKER);
+  });
+});
+
+describe('le second run du meme jour rejoue la decision sans rien ecrire (S6, D4)', () => {
+  const dejaPrise = (porte: Readonly<Record<string, string>>) =>
+    photoPassee(RUN_DATE, '64000', {
+      [PORTFOLIO_KEYS.index]: '0.64',
+      [PORTFOLIO_KEYS.peak]: '1',
+      [PORTFOLIO_KEYS.drawdown]: '-0.36',
+      ...porte,
+    });
+
+  it('relit le palier d’entree du jour, pas le palier signale apres le premier run', () => {
+    const second = prepareSnapshot(
+      entree({
+        previous: dejaPrise({ [PALIER]: '-0.35', [PRECEDENT]: '-0.25' }),
+        totalValue: usdc('64000'),
+      }),
+    );
+
+    expect(second.drawdownAlert).toMatchObject({ status: 'ACTIVE', sameDayReread: true });
+    expect(palierDe(second)).toBe('-0.35');
+    expect(precedentDe(second)).toBe('-0.25');
+    expect(second.write).toMatchObject({ status: 'SKIPPED', code: 'ALREADY_SNAPSHOTTED' });
+  });
+
+  it('sans palier d’entree, le jour du franchissement reste un franchissement', () => {
+    const second = prepareSnapshot(
+      entree({ previous: dejaPrise({ [PALIER]: '-0.35' }), totalValue: usdc('64000') }),
+    );
+
+    expect(second.drawdownAlert).toMatchObject({ status: 'ACTIVE', sameDayReread: true });
+    expect(second.drawdownAlert).not.toHaveProperty('previousTier');
+  });
+
+  it('un premier run n’est jamais une relecture', () => {
+    const premier = prepareSnapshot(entree({ previous: VEILLE, totalValue: usdc('60000') }));
+    expect(premier.drawdownAlert).toMatchObject({ status: 'ACTIVE', sameDayReread: false });
+  });
+});
+
+describe('le jour du deploiement : une photo de la veille sans cle de palier', () => {
+  it('-26 % alerte au seuil, sans palier precedent', () => {
+    const step = prepareSnapshot(entree({ previous: VEILLE, totalValue: usdc('74000') }));
+
+    expect(palierDe(step)).toBe('-0.25');
+    expect(step.drawdownAlert).not.toHaveProperty('previousTier');
+    // L'etat est pose a ce moment-la.
+    expect(step.benchmarks[PALIER]?.toFixed()).toBe('-0.25');
+    // Une cle absente n'est pas une lacune de benchmark.
+    expect(step.gaps.map((g) => g.key)).not.toContain(PALIER);
+    expect(step.gaps.map((g) => g.key)).not.toContain(PRECEDENT);
+  });
+
+  it('-36 % alerte au palier -35, sans palier precedent', () => {
+    const step = prepareSnapshot(entree({ previous: VEILLE, totalValue: usdc('64000') }));
+
+    expect(palierDe(step)).toBe('-0.35');
+    expect(step.drawdownAlert).not.toHaveProperty('previousTier');
+  });
+
+  it('au-dessus du seuil, aucune cle de palier n’est ecrite', () => {
+    const step = prepareSnapshot(entree({ previous: VEILLE, totalValue: usdc('90000') }));
+
+    expect(step.drawdownAlert.status).toBe('INACTIVE');
+    expect(step.benchmarks).not.toHaveProperty(PALIER);
+    expect(step.benchmarks).not.toHaveProperty(PRECEDENT);
+  });
+});
+
+describe('une cle de palier illisible vaut « rien signale »', () => {
+  it.each(['-0.30', '0.25', '0', '-1.05'])('la cle %s : alerte au seuil, sans precedent', (illisible) => {
+    const veilleIllisible = photoPassee('2026-09-11', '100000', { ...DEPART, [PALIER]: illisible });
+    const step = prepareSnapshot(entree({ previous: veilleIllisible, totalValue: usdc('74000') }));
+
+    expect(palierDe(step)).toBe('-0.25');
+    expect(step.drawdownAlert).not.toHaveProperty('previousTier');
+    expect(step.benchmarks[PALIER]?.toFixed()).toBe('-0.25');
+  });
+
+  it('la cle du jour illisible vaut aussi « rien signale »', () => {
+    const jourIllisible = photoPassee(RUN_DATE, '64000', {
+      [PORTFOLIO_KEYS.index]: '0.64',
+      [PORTFOLIO_KEYS.peak]: '1',
+      [PORTFOLIO_KEYS.drawdown]: '-0.36',
+      [PRECEDENT]: '-0.30',
+    });
+    const step = prepareSnapshot(entree({ previous: jourIllisible, totalValue: usdc('64000') }));
+
+    expect(step.drawdownAlert).toMatchObject({ status: 'ACTIVE', sameDayReread: true });
+    expect(step.drawdownAlert).not.toHaveProperty('previousTier');
+  });
+});
+
+describe('D5 — une indisponibilite au milieu de la chaine n’ecrit pas de photo', () => {
+  it('le run suivant relit la photo plus ancienne et son palier', () => {
+    const ancienne = photoPassee('2026-09-10', '64000', {
+      [PORTFOLIO_KEYS.index]: '0.64',
+      [PORTFOLIO_KEYS.peak]: '1',
+      [PORTFOLIO_KEYS.drawdown]: '-0.36',
+      [PALIER]: '-0.35',
+    });
+    // La veille est une photo sans indice lisible : la chaine ne se prolonge pas.
+    const abimee = photoPassee('2026-09-11', '100000', {});
+    const milieu = prepareSnapshot(entree({ previous: abimee, totalValue: usdc('60000') }));
+
+    expect(milieu.drawdown).toMatchObject({ status: 'UNAVAILABLE', code: 'MALFORMED_CARRIED_INDEX' });
+    expect(milieu.write).toMatchObject({ status: 'SKIPPED', code: 'NO_CARRIED_INDEX' });
+    expect(milieu.drawdownAlert.status).toBe('INACTIVE');
+
+    // Le lendemain, la photo posee est l'ancienne : -36 % est deja signale.
+    const suivant = prepareSnapshot(
+      entree({
+        runDate: '2026-09-13',
+        runInstant: new Date('2026-09-13T07:00:00.000Z'),
+        previous: ancienne,
+        totalValue: usdc('64000'),
+      }),
+    );
+    expect(suivant.drawdownAlert.status).toBe('SIGNALED');
+    expect(suivant.benchmarks[PALIER]?.toFixed()).toBe('-0.35');
+  });
+
+  it('une photo posterieure rend le recul indisponible : ni alerte ni photo', () => {
+    const posterieure = photoPassee('2026-09-13', '90000', { ...DEPART, [PALIER]: '-0.35' });
+    const step = prepareSnapshot(entree({ previous: posterieure }));
+
+    expect(step.drawdown).toMatchObject({ status: 'UNAVAILABLE', code: 'SNAPSHOT_NOT_ANTERIOR' });
+    expect(step.drawdownAlert.status).toBe('INACTIVE');
+    expect(step.write.status).toBe('SKIPPED');
   });
 });
