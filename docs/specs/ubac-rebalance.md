@@ -349,7 +349,7 @@ Domaine authentifié (SPF, DKIM) sur `olalpinesolutions`, sinon les rapports fin
 
 ### Alertes (ntfy, push immédiat)
 
-Rééquilibrage exécuté, drawdown ≥ 25 % (borne incluse, alerte seule, §6.1), au franchissement puis à chaque palier de 10 points plus profond, une seule fois par palier (§6.2), `REBALANCE_TOO_LARGE` déclenché, divergence de réconciliation, jambe rejetée, job en échec.
+Rééquilibrage exécuté, drawdown ≥ 25 % (borne incluse, alerte seule, §6.1), au franchissement puis à chaque palier de 10 points plus profond, une seule fois par palier dans l'épisode (§6.2), `REBALANCE_TOO_LARGE` déclenché, divergence de réconciliation, jambe rejetée, job en échec.
 
 Le mail est un mauvais canal d'alerte : un drawdown le dimanche ne doit pas attendre le lundi.
 

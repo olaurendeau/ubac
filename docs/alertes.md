@@ -148,10 +148,14 @@ classement se fait par égalité exacte sur les codes
 tu.
 
 **Le drawdown ne définit pas son propre seuil.** L'alerte part exactement quand
-le seuil du §6 est franchi, ou qu'un palier plus profond l'est (§6.2), et son corps est le texte que porte la ligne
-`ALERTE_DRAWDOWN` du journal du run et l'encadré du rapport — produit une seule
-fois par `src/jobs/snapshot.ts`. L'alerte, le journal et le rapport ne peuvent
-donc pas raconter deux chiffres différents, et il n'existe pas un second seuil qui pourrait dériver du premier. Conséquence : la borne est
+le seuil du §6 est franchi, ou qu'un palier plus profond l'est (§6.2). Son corps
+part du motif que porte la ligne `ALERTE_DRAWDOWN` du journal du run, produit une
+seule fois par `src/jobs/snapshot.ts`. Au franchissement, c'est aussi le texte de
+l'encadré du rapport ; à un palier plus profond, le corps garde ce motif et y
+ajoute la ligne du palier précédent, alors que l'encadré dit le recul et le nouveau
+palier. Le chiffre du recul reste le même partout : l'alerte, le journal et le
+rapport ne peuvent donc pas raconter deux chiffres différents, et il n'existe pas
+un second seuil qui pourrait dériver du premier. Conséquence : la borne est
 **incluse** comme au §6, et non « plus de 25 % » comme le §9 pourrait se lire.
 
 **Le déclencheur de `DRAWDOWN`, et le second push du même jour** (§6.2, epic #122).

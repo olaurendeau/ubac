@@ -113,7 +113,7 @@ celui-là ; un rendu qui oublierait le tag part quand même tagué.
 ✅ Ubac 2026-09-13 — 100000.00 USDC — jour +4.17 % · cumul +25.00 % — aucun declenchement
 🔄 Ubac 2026-09-13 — 100000.00 USDC — jour -8.33 % · cumul +10.00 % — CASH_BAND, 2 jambe(s)
 🚨 Ubac 2026-09-13 — 100000.00 USDC — jour n/d · cumul +25.00 % — ALERTE DRAWDOWN (recul -26.12 %) — CASH_BAND, 2 jambe(s)
-🔄 Ubac 2026-09-14 — 98000.00 USDC — jour -2.00 % · cumul +23.00 % — CASH_BAND, 2 jambe(s)
+🔄 Ubac 2026-09-14 — 98000.00 USDC — jour -2.00 % · cumul +22.50 % — CASH_BAND, 2 jambe(s)
 ✅ Ubac 2026-09-13 — 100000.00 USDC — jour +4.17 % · cumul +25.00 % — etat resynchronise par un apport, aucun ordre
 ⚠️ Ubac 2026-09-13 — 100000.00 USDC — jour +4.17 % · cumul +25.00 % — REJETE MIN_CASH
 ```
