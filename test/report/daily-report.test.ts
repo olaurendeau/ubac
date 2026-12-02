@@ -360,7 +360,7 @@ describe('§9 — un rapport part meme quand le trigger vaut NONE', () => {
 
   it('met l’alerte de drawdown du §6 devant la décision, et la rend en clair', () => {
     const mail = renderDailyReport(
-      avecRun({ drawdownAlert: { status: 'ACTIVE', drawdown: dec('-0.2612'), reason: 'ALERTE_DRAWDOWN : recul a -26.12 %' } }),
+      avecRun({ drawdownAlert: { status: 'ACTIVE', drawdown: dec('-0.2612'), tier: dec('-0.25'), reason: 'ALERTE_DRAWDOWN : recul a -26.12 %' } }),
     );
     expect(mail.subject).toBe(
       '🚨 Ubac 2026-09-13 — 100000.00 USDC — jour +4.17 % · cumul +25.00 % — ALERTE DRAWDOWN (recul -26.12 %) — aucun declenchement',
@@ -384,7 +384,7 @@ describe('§9 — un rapport part meme quand le trigger vaut NONE', () => {
     const mail = renderDailyReport(
       avecRun({
         outcomes: [tire, ...OUTCOMES.slice(1)],
-        drawdownAlert: { status: 'ACTIVE', drawdown: dec('-0.2617'), reason: 'ALERTE_DRAWDOWN : drawdown a -26.17 %' },
+        drawdownAlert: { status: 'ACTIVE', drawdown: dec('-0.2617'), tier: dec('-0.25'), reason: 'ALERTE_DRAWDOWN : drawdown a -26.17 %' },
       }),
     );
     expect(mail.subject).toBe(
@@ -447,7 +447,7 @@ describe('CV15 — un jour d’apport, le rapport dit ce que l’alerte ne dit p
 
   it('l’alerte de drawdown précède la décision dans l’objet, sans l’effacer', () => {
     const mail = renderDailyReport(
-      avecRun({ resync: EXPLIQUE, drawdownAlert: { status: 'ACTIVE', drawdown: dec('-0.2612'), reason: 'ALERTE_DRAWDOWN' } }),
+      avecRun({ resync: EXPLIQUE, drawdownAlert: { status: 'ACTIVE', drawdown: dec('-0.2612'), tier: dec('-0.25'), reason: 'ALERTE_DRAWDOWN' } }),
     );
     expect(mail.subject).toContain('ALERTE DRAWDOWN (recul -26.12 %) — etat resynchronise par un apport, aucun ordre');
     expect(encadre(mail.html)).toHaveLength(1);
@@ -582,7 +582,7 @@ describe('objet — les TWR du jour et cumule, ceux du corps et pas d’autres',
 
   it('garde le segment un jour d’alerte de drawdown, la mention ALERTE DRAWDOWN avant la décision', () => {
     const mail = renderDailyReport(
-      avecRun({ drawdownAlert: { status: 'ACTIVE', drawdown: dec('-0.2612'), reason: 'ALERTE_DRAWDOWN' } }),
+      avecRun({ drawdownAlert: { status: 'ACTIVE', drawdown: dec('-0.2612'), tier: dec('-0.25'), reason: 'ALERTE_DRAWDOWN' } }),
     );
     expect(mail.subject).toBe('🚨 Ubac 2026-09-13 — 100000.00 USDC — jour +4.17 % · cumul +25.00 % — ALERTE DRAWDOWN (recul -26.12 %) — aucun declenchement');
   });
@@ -897,7 +897,7 @@ describe('R1 a R6 — le lexique vit dans le rapport, et n’y est ni mort ni mu
     /* Une alerte de drawdown : son entree apparait, et pas avant. */
     expect(nominal.some((entree) => entree.startsWith('alerte de drawdown |'))).toBe(false);
     const alerteDd = entrees(
-      renderDailyReport(avecRun({ drawdownAlert: { status: 'ACTIVE', drawdown: dec('-0.2612'), reason: 'ALERTE_DRAWDOWN : recul a -26.12 %' } })).html,
+      renderDailyReport(avecRun({ drawdownAlert: { status: 'ACTIVE', drawdown: dec('-0.2612'), tier: dec('-0.25'), reason: 'ALERTE_DRAWDOWN : recul a -26.12 %' } })).html,
     );
     expect(alerteDd.some((entree) => entree.startsWith('alerte de drawdown |'))).toBe(true);
 
@@ -918,7 +918,7 @@ describe('R1 a R6 — le lexique vit dans le rapport, et n’y est ni mort ni mu
   it('R6 — aucun caractere accentue dans le rapport rendu, lexique compris', () => {
     /* NFD decompose « e » accentue en « e » suivi d'une diacritique combinante ; ae et oe lies ne se decomposent pas. */
     const accentue = /[̀-ͯ]|[æœÆŒ]/;
-    for (const input of [INPUT, avecRun({ benchmarkGaps: [{ key: 'hold_btc_*', code: 'EMPTY_SERIES', reason: 'aucun jour' }], drawdownAlert: { status: 'ACTIVE', drawdown: dec('-0.30'), reason: 'ALERTE_DRAWDOWN' } })]) {
+    for (const input of [INPUT, avecRun({ benchmarkGaps: [{ key: 'hold_btc_*', code: 'EMPTY_SERIES', reason: 'aucun jour' }], drawdownAlert: { status: 'ACTIVE', drawdown: dec('-0.30'), tier: dec('-0.25'), reason: 'ALERTE_DRAWDOWN' } })]) {
       const mail = renderDailyReport(input);
       expect(mail.html.normalize('NFD')).not.toMatch(accentue);
       expect(mail.subject.normalize('NFD')).not.toMatch(accentue);
@@ -993,7 +993,7 @@ describe('R7 a R16 — le graphe du TWR cumule', () => {
   it('R7 — alerte et resynchronisation restent au-dessus de l’en-tete, donc du graphe', () => {
     const html = renderDailyReport(
       avecRun({
-        drawdownAlert: { status: 'ACTIVE', drawdown: dec('-0.2612'), reason: 'ALERTE_DRAWDOWN' },
+        drawdownAlert: { status: 'ACTIVE', drawdown: dec('-0.2612'), tier: dec('-0.25'), reason: 'ALERTE_DRAWDOWN' },
         resync: { status: 'RESYNCHRONIZED', explainedByFlows: true, reason: 'ETAT_RESYNCHRONISE' },
       }),
     ).html;
@@ -1381,8 +1381,29 @@ const MATRICE: readonly CasDeMatrice[] = [
   { cas: 'ordres-autre-motif-seul', input: execution([], EXECUTION.rejets.filter((r) => !r.postOnly)), vise: 'Rejete (autre motif) | 1' },
   {
     cas: 'alerte-drawdown',
-    input: avecRun({ drawdownAlert: { status: 'ACTIVE', drawdown: dec('-0.2612'), reason: 'ALERTE_DRAWDOWN : recul a -26.12 %' } }),
+    input: avecRun({ drawdownAlert: { status: 'ACTIVE', drawdown: dec('-0.2612'), tier: dec('-0.25'), reason: 'ALERTE_DRAWDOWN : recul a -26.12 %' } }),
     vise: 'ALERTE_DRAWDOWN : recul a -26.12 %',
+  },
+  {
+    cas: 'alerte-drawdown-palier',
+    input: avecRun({
+      drawdownAlert: { status: 'ACTIVE', drawdown: dec('-0.3640'), tier: dec('-0.35'), reason: 'ALERTE_DRAWDOWN : texte du franchissement' },
+    }),
+    vise: 'ALERTE — recul -36.40 % depuis le plus haut, nouveau palier -35 %.',
+  },
+  {
+    cas: 'mention-drawdown',
+    input: avecRun({
+      drawdownAlert: {
+        status: 'SIGNALED',
+        drawdown: dec('-0.2617'),
+        tier: dec('-0.25'),
+        nextTier: dec('-0.35'),
+        mention:
+          "Recul -26.17 % depuis le plus haut, sous le seuil d'alerte de -25 % : deja signale, prochain palier a -35 %.",
+      },
+    }),
+    vise: "Recul -26.17 % depuis le plus haut, sous le seuil d'alerte de -25 % : deja signale, prochain palier a -35 %.",
   },
   {
     cas: 'resynchronisation-expliquee',
@@ -1594,6 +1615,7 @@ describe('S6 — les controles mordent', () => {
       'ordres-statut-non-lu-seul': { attention: 1 },
       'ordres-autre-motif-seul': { attention: 1 },
       'alerte-drawdown': { alerte: 1 },
+      'alerte-drawdown-palier': { alerte: 1 },
     };
 
     it('sur le texte rendu de chaque cas, elles retirent exactement les mots ajoutes, a leur place', () => {
@@ -1876,7 +1898,7 @@ const ATTENTION_PHRASE = "Attention : au moins un ordre n'a pas abouti normaleme
 describe('S2 — l’alerte de drawdown s’ouvre sur « ALERTE — » et garde sa boite rouge', () => {
   const reason = 'ALERTE_DRAWDOWN : recul a -26.12 %';
   const alerteDd = (motif: string): string =>
-    renderDailyReport(avecRun({ drawdownAlert: { status: 'ACTIVE', drawdown: dec('-0.2612'), reason: motif } })).html;
+    renderDailyReport(avecRun({ drawdownAlert: { status: 'ACTIVE', drawdown: dec('-0.2612'), tier: dec('-0.25'), reason: motif } })).html;
 
   it('le mot est en gras en tete de la boite, le motif du run suit tel quel', () => {
     const html = alerteDd(reason);
@@ -2079,7 +2101,7 @@ const E_AMBRE = '\u26A0\uFE0F';
 const E_SYNC = '\u{1F504}';
 const E_OK = '\u2705';
 
-const DD_ACTIF = { status: 'ACTIVE', drawdown: dec('-0.2612'), reason: 'ALERTE_DRAWDOWN' } as const;
+const DD_ACTIF = { status: 'ACTIVE', drawdown: dec('-0.2612'), tier: dec('-0.25'), reason: 'ALERTE_DRAWDOWN' } as const;
 const SEGMENT_DD = 'ALERTE DRAWDOWN (recul -26.12 %)';
 const SYNC_EXPLIQUEE = { status: 'RESYNCHRONIZED', explainedByFlows: true, reason: 'ETAT_RESYNCHRONISE' } as const;
 const SYNC_INEXPLIQUEE = { status: 'RESYNCHRONIZED', explainedByFlows: false, reason: 'ETAT_RESYNCHRONISE' } as const;
@@ -2284,5 +2306,129 @@ describe('objet — le litteral ORDRES_EN_VOL est celui de la production (#117, 
   it('le rendu recopie le marqueur de src/jobs/daily.ts, comme HOLD_BTC_KEYS', () => {
     expect(REPORT_ORDRES_EN_VOL_MARKER).toBe(ORDRES_EN_VOL_MARKER);
     expect(ORDRES_EN_VOL_MARKER).toBe('ORDRES_EN_VOL');
+  });
+});
+
+// --- #126 : l'encadre au palier et la mention discrete (epic #122, S1, S3, S5) ---
+
+const MENTION =
+  "Recul -26.17 % depuis le plus haut, sous le seuil d'alerte de -25 % : deja signale, prochain palier a -35 %.";
+const DD_SIGNALE = {
+  status: 'SIGNALED',
+  drawdown: dec('-0.2617'),
+  tier: dec('-0.25'),
+  nextTier: dec('-0.35'),
+  mention: MENTION,
+} as const;
+const DD_PALIER = (drawdown: string, tier: string) =>
+  ({ status: 'ACTIVE', drawdown: dec(drawdown), tier: dec(tier), reason: 'ALERTE_DRAWDOWN : texte du franchissement' }) as const;
+const encadre = (texte: string): string =>
+  `<div style="background:#fdecec;color:#5c1410;border-left:3px solid #c0392b;padding:8px;margin:10px 0"><strong>ALERTE — </strong>${texte}</div>`;
+const termeDAlerte = (html: string): boolean => lignes(html).some((ligne) => ligne.startsWith('alerte de drawdown |'));
+
+describe('#126 — S3 : l’encadre d’un jour de palier dit le recul reel et le palier', () => {
+  it('au palier -35, avec le recul reel', () => {
+    const html = renderDailyReport(avecRun({ drawdownAlert: DD_PALIER('-0.3640', '-0.35') })).html;
+    const texte = 'recul -36.40 % depuis le plus haut, nouveau palier -35 %.';
+    expect(html).toContain(encadre(texte));
+    expect(lignes(html)).toContain(`ALERTE — ${texte}`);
+    expect(html).not.toContain('texte du franchissement');
+  });
+
+  it('au palier -45 pour un saut de plusieurs paliers : le palier le plus profond, le recul reel', () => {
+    const html = renderDailyReport(avecRun({ drawdownAlert: DD_PALIER('-0.4700', '-0.45') })).html;
+    expect(lignes(html)).toContain('ALERTE — recul -47.00 % depuis le plus haut, nouveau palier -45 %.');
+  });
+
+  it('un recul exactement sur le palier s’imprime avec ses deux decimales, le palier sans', () => {
+    const html = renderDailyReport(avecRun({ drawdownAlert: DD_PALIER('-0.55', '-0.55') })).html;
+    expect(lignes(html)).toContain('ALERTE — recul -55.00 % depuis le plus haut, nouveau palier -55 %.');
+  });
+});
+
+describe('#126 — S1 : l’encadre et l’objet du franchissement sont inchanges', () => {
+  it('au palier -25, le motif du run est repris tel quel, avec l’objet d’avant', () => {
+    const mail = renderDailyReport(avecRun({ drawdownAlert: DD_PALIER('-0.2500', '-0.25') }));
+    expect(mail.html).toContain(encadre('ALERTE_DRAWDOWN : texte du franchissement'));
+    expect(mail.html).not.toContain('nouveau palier');
+    expect(mail.subject).toBe(
+      '🚨 Ubac 2026-09-13 — 100000.00 USDC — jour +4.17 % · cumul +25.00 % — ALERTE DRAWDOWN (recul -25.00 %) — aucun declenchement',
+    );
+  });
+
+  it('l’objet d’un jour de palier garde le format : alerte, recul reel, decision', () => {
+    const mail = renderDailyReport(avecRun({ drawdownAlert: DD_PALIER('-0.3640', '-0.35') }));
+    expect(mail.subject).toBe(
+      '🚨 Ubac 2026-09-13 — 100000.00 USDC — jour +4.17 % · cumul +25.00 % — ALERTE DRAWDOWN (recul -36.40 %) — aucun declenchement',
+    );
+  });
+});
+
+describe('#126 — S5 : un jour deja signale porte la mention discrete, sans alerte', () => {
+  const html = renderDailyReport(avecRun({ drawdownAlert: DD_SIGNALE })).html;
+
+  it('la mention est une ligne de texte simple, mot pour mot', () => {
+    expect(lignes(html)).toContain(MENTION);
+  });
+
+  it('ni encadre, ni couleur d’alerte, ni mot ALERTE, et la balise de la mention ne porte ni couleur ni fond', () => {
+    expect(html).not.toContain('ALERTE');
+    expect(html).not.toContain('#c0392b');
+    expect(html).not.toContain('#fdecec');
+    const balise = /<(\w+) style="([^"]*)">Recul -26\.17/.exec(html);
+    expect(balise).not.toBeNull();
+    expect(balise?.[2]).not.toMatch(/color|background|border/);
+  });
+
+  it('la mention est au-dessus de l’en-tete, a la place de l’encadre', () => {
+    const texte = lignes(html);
+    expect(texte.indexOf(MENTION)).toBeGreaterThan(-1);
+    expect(texte.indexOf(MENTION)).toBeLessThan(texte.indexOf('Valeur totale | P&L jour (TWR) | P&L cumule (TWR)'));
+  });
+
+  it('le lexique ne glose pas l’alerte de drawdown un jour deja signale', () => {
+    expect(termeDAlerte(html)).toBe(false);
+    expect(termeDAlerte(renderDailyReport(avecRun({ drawdownAlert: DD_PALIER('-0.3640', '-0.35') })).html)).toBe(true);
+  });
+
+  it('l’objet n’a ni 🚨 ni « ALERTE DRAWDOWN » : son emoji suit la table sans la ligne 1', () => {
+    for (const [patch, emoji, fin] of [
+      [{}, E_OK, AUCUN],
+      [{ outcomes: PROD_DECLENCHE }, E_SYNC, UNE_JAMBE],
+      [{ outcomes: avecVerdict(DECLENCHE, rejetPar('MIN_CASH')) }, E_AMBRE, 'REJETE MIN_CASH'],
+    ] as const) {
+      const subject = objetDe({ ...patch, drawdownAlert: DD_SIGNALE });
+      expect(subject).not.toContain(E_ALERTE);
+      expect(subject).not.toContain('ALERTE DRAWDOWN');
+      expect(subject.startsWith(`${emoji} Ubac `)).toBe(true);
+      expect(subject.endsWith(` — ${fin}`)).toBe(true);
+    }
+  });
+
+  it('l’objet est celui d’un jour sans alerte, au caractere pres', () => {
+    expect(objetDe({ drawdownAlert: DD_SIGNALE })).toBe(objetDe({ drawdownAlert: { status: 'INACTIVE' } }));
+  });
+
+  it('la mention est echappee', () => {
+    const dangereuse = renderDailyReport(avecRun({ drawdownAlert: { ...DD_SIGNALE, mention: '<b>x</b>' } })).html;
+    expect(dangereuse).toContain('&lt;b&gt;x&lt;/b&gt;');
+    expect(dangereuse).not.toContain('<b>x</b>');
+  });
+});
+
+describe('#126 — S5 : au-dessus du seuil ou recul indisponible, aucune mention', () => {
+  it.each([
+    ['recul au-dessus du seuil', { drawdownAlert: { status: 'INACTIVE' } }],
+    [
+      'recul indisponible',
+      {
+        drawdown: { status: 'UNAVAILABLE', code: 'NO_PREVIOUS_SNAPSHOT', reason: 'aucune photo anterieure' },
+        drawdownAlert: { status: 'INACTIVE' },
+      },
+    ],
+  ] as const)('%s', (_cas, patch) => {
+    const html = renderDailyReport(avecRun(patch)).html;
+    expect(html).not.toContain('deja signale');
+    expect(html).not.toContain('ALERTE');
   });
 });

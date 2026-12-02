@@ -99,6 +99,20 @@ const branches: readonly [
 ] = [dessine, sansDrawdown, alerte, signale, libre, resynchronise, concordant, auMid, refuse2, alaCloture];
 void branches;
 
+/**
+ * #126 — les champs d'alerte que le rendu lit, un par un : le palier d'un jour
+ * d'alerte (l'encadre dit « nouveau palier ») et la mention d'un jour deja
+ * signale. Un renommage cote run dit **lequel** a bouge.
+ */
+type RapportActif = Extract<ReportDrawdownAlert, { status: 'ACTIVE' }>;
+type RapportSignale = Extract<ReportDrawdownAlert, { status: 'SIGNALED' }>;
+const palierDuRapport: RapportActif['tier'] = alerte.tier;
+const reculDuRapport: RapportActif['drawdown'] = alerte.drawdown;
+const motifDuRapport: RapportActif['reason'] = alerte.reason;
+const mentionDuRapport: RapportSignale['mention'] = signale.mention;
+const reculSignale: RapportSignale['drawdown'] = signale.drawdown;
+void [palierDuRapport, reculDuRapport, motifDuRapport, mentionDuRapport, reculSignale];
+
 /** V5 — une bougie du run est un jour de marche du rapport : seule sa date est lue. */
 declare const bougies: Completed['history']['BTC'];
 const jours: readonly ReportMarketDay[] = bougies;
