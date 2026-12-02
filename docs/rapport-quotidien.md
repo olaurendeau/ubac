@@ -42,9 +42,10 @@ s'arrête au 201 ; la réception est affaire de DNS.
 
 ## 2. Ce que le rapport contient
 
-Les six points du §9, dans l'ordre où ils apparaissent. L'alerte de drawdown,
-l'encadré de resynchronisation et l'encadré du recalcul au mid, quand ils
-existent, passent avant l'en-tête :
+Les six points du §9, dans l'ordre où ils apparaissent. L'alerte de drawdown
+(un jour d'alerte seulement, voir « L'alerte de drawdown, au palier et en
+mention » plus bas), l'encadré de resynchronisation et l'encadré du recalcul au
+mid, quand ils existent, passent avant l'en-tête :
 
 | Section | Contenu | Source |
 |---|---|---|
@@ -58,6 +59,25 @@ existent, passent avant l'en-tête :
 | Métriques indisponibles | ce que le noyau n'a pas pu rendre, et pourquoi | `benchmarkGaps` |
 | **Derniers mouvements** | les huit derniers mouvements, apports, retraits et ordres exécutés, en un seul tableau du plus récent au plus ancien : date, mouvement, montant signé vu du cash et détail ; tous les jours, liste vide ou lecture en échec compris (section 11) | `movements`, lus par `latestCashFlows()` et `latestExecutedOrders()` |
 | **Lexique** | une définition d'une phrase par terme de jargon que le corps imprime (section 9) | `src/report/lexique.ts` |
+
+**L'alerte de drawdown, au palier et en mention** (§6.2 de la spec, epic #122).
+Le rapport ne répète plus l'alerte chaque jour passé sous −25 %. Trois cas, selon
+ce que la photo a signalé :
+
+- **Un jour d'alerte** (franchissement de −25 %, ou nouveau palier de 10 points) :
+  l'encadré « ALERTE — » passe avant l'en-tête. Au franchissement, c'est le texte
+  du run, celui que porte aussi le push. À un palier plus profond, il dit le recul
+  réel et le palier : `ALERTE — recul -36.40 % depuis le plus haut, nouveau palier -35 %.`
+- **Un jour déjà signalé** (sous −25 %, sans nouveau palier) : pas d'encadré, pas de
+  🚨. Le corps porte une **mention discrète**, une ligne de texte simple, sans
+  encadré ni couleur propre : `Recul -26.17 % depuis le plus haut, sous le seuil
+  d'alerte de -25 % : deja signale, prochain palier a -35 %.` Au dernier palier
+  (−95 %), le palier suivant serait sous −100 % : la mention ne l'annonce pas.
+- **Au-dessus de −25 %, ou recul indisponible** : rien, ni encadré ni mention.
+
+La mention ne remplace pas la décision de production, qui est la même un jour
+d'alerte et un jour silencieux (D6). Le lexique ne gagne rien pour elle : son
+entrée « alerte de drawdown » ne suit que l'encadré, donc que les jours d'alerte.
 
 **L'encadré du recalcul au mid** (D7, `docs/specs/ubac-prix-au-carnet.md`) est un
 encadré d'information, sur le modèle de celui de la resynchronisation. Il n'existe
@@ -93,6 +113,7 @@ celui-là ; un rendu qui oublierait le tag part quand même tagué.
 ✅ Ubac 2026-09-13 — 100000.00 USDC — jour +4.17 % · cumul +25.00 % — aucun declenchement
 🔄 Ubac 2026-09-13 — 100000.00 USDC — jour -8.33 % · cumul +10.00 % — CASH_BAND, 2 jambe(s)
 🚨 Ubac 2026-09-13 — 100000.00 USDC — jour n/d · cumul +25.00 % — ALERTE DRAWDOWN (recul -26.12 %) — CASH_BAND, 2 jambe(s)
+🔄 Ubac 2026-09-14 — 98000.00 USDC — jour -2.00 % · cumul +23.00 % — CASH_BAND, 2 jambe(s)
 ✅ Ubac 2026-09-13 — 100000.00 USDC — jour +4.17 % · cumul +25.00 % — etat resynchronise par un apport, aucun ordre
 ⚠️ Ubac 2026-09-13 — 100000.00 USDC — jour +4.17 % · cumul +25.00 % — REJETE MIN_CASH
 ```
@@ -105,7 +126,11 @@ corps. Là où la case dit « indisponible » (pas de photo de la veille, indice
 jour absent ou non fini), l'objet dit « n/d » : jamais une variation de valeur
 brute (C27). Le segment figure aussi les jours d'alerte de drawdown et de
 resynchronisation ; la mention d'alerte de drawdown, qui ne remplace pas la décision de
-production, la précède, et la décision reste en fin.
+production, la précède, et la décision reste en fin. Ce segment n'existe que les
+jours d'alerte. La ligne du 2026-09-14, dans l'exemple, est le lendemain de celle
+du 2026-09-13 : toujours sous −25 %, mais déjà signalé. Son objet n'a ni 🚨 ni
+« ALERTE DRAWDOWN », et son emoji suit la table ci-dessous (ici 🔄, la décision a
+placé des ordres) ; c'est le corps qui porte la mention discrète.
 
 La dernière forme est celle d'un jour où l'état interne s'est resynchronisé et
 où **toutes** les divergences sont expliquées par les flux enregistrés (CV15,
@@ -120,11 +145,13 @@ L'objet commence par **un seul emoji**, celui de la situation la plus grave du
 jour : 🚨 > ⚠️ > 🔄 > ✅. Il se lit sur un écran verrouillé, sans ouvrir le
 courrier. Seule la **production** compte : les ombres n'ont aucun effet. Les
 lignes se lisent dans l'ordre, la première qui s'applique donne l'emoji, et la
-première qui porte un mot donne la cause.
+première qui porte un mot donne la cause. La ligne 1 ne vaut que les jours
+d'alerte : un jour déjà signalé, sous −25 %, ou sans recul disponible, la table se
+lit **à partir de la ligne 2**, comme si l'alerte n'existait pas.
 
 | # | Situation | Emoji | Mot dans l'objet |
 |---|---|---|---|
-| 1 | alerte de drawdown active | 🚨 | `ALERTE DRAWDOWN (recul …)`, déjà présent |
+| 1 | **jour d'alerte** de drawdown (franchissement ou nouveau palier) | 🚨 | `ALERTE DRAWDOWN (recul …)`, déjà présent |
 | 2 | verdict de la production `REJECTED`, code `REBALANCE_TOO_LARGE` | 🚨 | `REJETE <codes>` |
 | 3 | resynchronisation dont l'écart n'est pas expliqué par les flux | 🚨 | `ETAT RESYNCHRONISE, ECART NON EXPLIQUE` |
 | 4 | verdict de la production `REJECTED`, autre code (dont `liveRecompute.REFUSED`, par son rejet `PRICE_SANITY`) | ⚠️ | `REJETE <codes>` |
@@ -145,7 +172,7 @@ Trois choix, relus et tranchés :
 
 - **H1** — le mot de cause **remplace** le segment de décision, il ne s'y ajoute
   pas : un jour d'`ORDRE REFUSE`, l'objet ne dit plus « CASH_BAND, 2 jambe(s) »,
-  qui trompe. L'alerte de drawdown, elle, précède toujours la décision ou la cause.
+  qui trompe. L'alerte de drawdown, un jour d'alerte, précède toujours la décision ou la cause.
 - **H2** — plusieurs causes le même jour : un seul mot, celui de la ligne la plus
   haute de la table. Un rejet (ligne 4) et un statut `NON_LU` (ligne 6) donnent
   `REJETE …`. Le corps détaille le reste.
@@ -490,7 +517,7 @@ Vingt entrées fixes, présentes chaque jour parce que les titres de section et 
 en-têtes de colonne qui les portent le sont. Et des entrées **conditionnelles**,
 rendues seulement quand le rapport du jour imprime ce qu'elles définissent : une
 par valeur de `Trigger` réellement imprimée, une par `RejectionCode` réellement
-imprimé, « alerte de drawdown » quand l'encadré est présent, « etat interne
+imprimé, « alerte de drawdown » quand l'encadré est présent (un jour d'alerte, pas un jour déjà signalé), « etat interne
 resynchronise » quand celui de CV15 l'est, et la convention de nommage
 des clés de la photo quand le tableau des trous l'est. Gloser les neuf codes de
 refus tous les jours serait neuf lignes de bruit pour des rejets qui n'arrivent

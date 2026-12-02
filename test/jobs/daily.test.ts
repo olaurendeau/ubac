@@ -1442,7 +1442,10 @@ describe('epic #122 — l’exemple jour par jour : la colonne « Push » (J1 a 
       if (j.nom === 'J9') {
         /*
          * J8 : recul indisponible. L'indice de la veille est illisible, donc aucune photo n'est
-         * ecrite (D5) et J9 chaine sur celle de J7, palier -35 conserve.
+         * ecrite (D5) et J9 chaine sur celle de J7, qui reste la tete de la base.
+         * Cette suite montre le tableau de l'epic, pas D5 : J9 est au-dessus du seuil, il
+         * rearme de toute facon. Le fait que J8 n'ecrit rien est verifie ci-dessous
+         * (`photos.has`) et dans `snapshot.test.ts` (« D5 — une indisponibilite… »).
          */
         const h8 = jour('2026-09-08', '64000', veille, true);
         const j8 = complete(await lance(h8));

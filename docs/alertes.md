@@ -89,7 +89,7 @@ Le §9 en nomme six. Un ajout est assumé, et un nom est élargi.
 | Événement | Priorité | Se déclenche quand |
 |---|---|---|
 | `REBALANCE_EXECUTED` | high | au moins un ordre a été placé ; porte le compte placé et le compte exécuté |
-| `DRAWDOWN` | urgent | le drawdown a atteint le seuil du §6 (alerte seule, les rééquilibrages continuent) |
+| `DRAWDOWN` | urgent | le drawdown franchit le seuil du §6, ou atteint un palier plus profond de 10 points (§6.2) : un jour d'alerte seulement, et une seule fois ce jour-là (alerte seule, les rééquilibrages continuent) |
 | `REBALANCE_TOO_LARGE` | urgent | un rejet porte ce code |
 | `RECONCILIATION_DRIFT` | urgent | l'état interne s'est resynchronisé sur l'exchange ; son texte dit aussi qu'aucun ordre ne part ce jour-là (E60). **Ne part pas** quand toutes les divergences sont expliquées par les flux enregistrés et que le run a conclu : le rapport du jour porte alors le même texte (CV15, `docs/reconciliation.md` §2 ter) |
 | `RISK_REJECTED` | high | un verdict est rejeté pour tout autre code, ou l'exchange refuse une jambe pour un autre motif que le post-only |
@@ -148,11 +148,36 @@ classement se fait par égalité exacte sur les codes
 tu.
 
 **Le drawdown ne définit pas son propre seuil.** L'alerte part exactement quand
-le seuil du §6 est atteint, et son corps est le texte que porte la ligne
+le seuil du §6 est franchi, ou qu'un palier plus profond l'est (§6.2), et son corps est le texte que porte la ligne
 `ALERTE_DRAWDOWN` du journal du run et l'encadré du rapport — produit une seule
 fois par `src/jobs/snapshot.ts`. L'alerte, le journal et le rapport ne peuvent
 donc pas raconter deux chiffres différents, et il n'existe pas un second seuil qui pourrait dériver du premier. Conséquence : la borne est
 **incluse** comme au §6, et non « plus de 25 % » comme le §9 pourrait se lire.
+
+**Le déclencheur de `DRAWDOWN`, et le second push du même jour** (§6.2, epic #122).
+Le push ne part plus chaque jour passé sous −25 % :
+
+- **Au franchissement** : le jour où le recul passe à −25 % ou plus bas. Le titre est
+  `Ubac <date> — drawdown au seuil, reequilibrages maintenus`.
+- **À un palier plus profond** : −35, −45, −55 %… jusqu'à −95 %. Le titre nomme le
+  palier, `Ubac <date> — drawdown au palier -35 %, reequilibrages maintenus`, et le
+  corps ajoute `Palier precedent signale : -25 %.` — seulement s'il existe un palier
+  précédent : un saut depuis un état vierge n'en a pas, et n'écrit pas la ligne.
+  Un saut de plusieurs paliers donne un seul push, au palier le plus profond.
+- **Pas de push** un jour déjà signalé (sous −25 %, sans nouveau palier), au-dessus du
+  seuil, ou quand le recul est indisponible. Le journal du run n'a alors pas non plus
+  la ligne `ALERTE_DRAWDOWN`.
+- **Pas de second push le même jour.** Un second run du même jour relit la décision
+  du premier (le palier d'entrée est dans la photo) et rend la même alerte, mais
+  `alertsFor` ne rend pas `DRAWDOWN` : seul ce push est retiré, les autres alertes du
+  run partent comme avant.
+- **Un run abandonné avant sa photo** ne pose pas le palier : le run suivant
+  re-signale. Un push doublé vaut mieux qu'une alerte perdue.
+- **Un push qui échoue après l'écriture de la photo** n'est pas renvoyé : le mail
+  porte le 🚨 ce jour-là, sans nouvel état à gérer.
+- **Le jour du déploiement**, sans état stocké, une dernière alerte part si le recul
+  est à −25 % ou plus bas ; l'état est posé à ce moment-là. Si le déploiement suit le
+  run du jour, elle part le lendemain.
 
 ### Ce qui n'alerte pas
 
