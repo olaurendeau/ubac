@@ -475,8 +475,9 @@ describe('ce que porte chaque alerte', () => {
       expect(alertsFor(auPalier('-0.45', '-0.35'))[0]?.title).toBe(
         `Ubac ${RUN_DATE} — drawdown au palier -45 %, reequilibrages maintenus`,
       );
-      expect(alertsFor(auPalier('-1', '-0.95'))[0]?.title).toBe(
-        `Ubac ${RUN_DATE} — drawdown au palier -100 %, reequilibrages maintenus`,
+      // Le dernier palier de la grille : le recul ne descend pas sous -100 %.
+      expect(alertsFor(auPalier('-0.95', '-0.85'))[0]?.title).toBe(
+        `Ubac ${RUN_DATE} — drawdown au palier -95 %, reequilibrages maintenus`,
       );
     });
 

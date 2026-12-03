@@ -261,11 +261,26 @@ Déterministe, testée exhaustivement, appliquée à toute intention quelle que 
 
 Un stop-loss est incompatible avec un système qui rééquilibre vers la cible, donc qui achète mécaniquement les baisses. Il transformerait chaque repli en perte réalisée au pire moment.
 
-Le contrôle du risque repose sur l'**allocation cible elle-même** : la ligne USDC est le coussin, et un plafond d'exposition à 50 % par actif borne le pire cas. Un drawdown de 25 % (borne incluse) déclenche une **alerte**, ni une vente ni une suspension des rééquilibrages (§6.1). La décision de sortir reste humaine.
+Le contrôle du risque repose sur l'**allocation cible elle-même** : la ligne USDC est le coussin, et un plafond d'exposition à 50 % par actif borne le pire cas. Un drawdown de 25 % (borne incluse) déclenche une **alerte** — au franchissement puis à chaque palier de 10 points plus profond, pas tous les jours (§6.2) —, ni une vente ni une suspension des rééquilibrages (§6.1). La décision de sortir reste humaine.
 
 ### 6.1 Décision du 2026-11-21 : le drawdown de 25 % n'est plus qu'une alerte
 
 Decision: le drawdown de −25 % ou pire (borne incluse) ne suspend plus les rééquilibrages de la stratégie de production : `decide()` est appelé et sa décision validée comme n'importe quel jour. Il déclenche une **alerte seule** (ntfy `DRAWDOWN`, encadré « ALERTE — » du rapport, ligne du journal du run). Les autres garde-fous sont inchangés (plafond d'exposition à 50 % par actif, `REBALANCE_TOO_LARGE`, `MIN_CASH`, `COOLDOWN`, etc.), et aucune vente n'est déclenchée par le drawdown lui-même. — Reason: « un plongeon est une opportunité, c'est maintenant qu'il faut continuer à acheter » ; un run réel venait de s'arrêter sur `SUSPENSION_DRAWDOWN : drawdown a -26.17 %`. Décidé le 2026-11-21 par l'opérateur. Un drawdown indisponible (premier run, historique trop court) n'alerte pas, comme avant.
+
+### 6.2 Décision du 2026-12-01 : l'alerte de drawdown part au franchissement et à chaque palier, pas tous les jours
+
+Decision: l'alerte du §6.1 ne part plus chaque jour passé sous −25 %. Elle part **le jour où le recul passe à −25 % ou plus bas** (franchissement, borne incluse), puis **à chaque palier plus profond de 10 points** : −35 %, −45 %, −55 %… Les paliers vont jusqu'à −95 % : le recul ne descend pas sous −100 %, et la grille s'arrête avec lui (`DRAWDOWN_FLOOR`). L'alerte se **réarme** quand le recul remonte au-dessus de −25 %, sans marge. — Reason: le portefeuille restait sous −25 % pendant plusieurs jours et chaque run répétait la même alerte (push, 🚨, encadré) : l'opérateur n'apprenait rien de ces répétitions, et le 🚨 permanent masquait les vraies urgences. Décidé les 2026-11-30 et 2026-12-01 par l'opérateur.
+
+Le §6.1 est inchangé sur le fond : l'alerte reste une alerte seule, la production décide et les garde-fous jouent comme avant (D6).
+
+- **D1, palier signalé pendant l'épisode.** L'épisode court du franchissement de −25 % jusqu'à la remontée au-dessus de −25 %. Un palier déjà signalé ne l'est plus dans l'épisode, même après un rebond : −36 % → −30 % → −36 % ne donne pas de nouvelle alerte.
+- **D2, bornes incluses.** Chaque palier pile déclenche l'alerte. La comparaison porte sur la valeur exacte, pas sur l'arrondi : −24,996 %, affiché « -25.00 % », n'alerte pas.
+- **D3, saut de plusieurs paliers.** Un seul push, au palier le plus profond franchi, avec le recul réel. De −20 % à −47 %, l'alerte nomme le palier −45 % et le palier suivant est −55 %.
+- **D4, état porté d'un jour à l'autre.** Le palier signalé est écrit avec la photo du jour. Un second run le même jour relit la même décision, sans faire avancer l'état ni renvoyer le push. Si un run échoue avant sa photo, le suivant re-signale : un push doublé vaut mieux qu'une alerte perdue. Un état absent ou illisible vaut « rien signalé » : le jour du déploiement, une dernière alerte part si le recul est à −25 % ou plus bas.
+- **D5, recul indisponible.** Ni alerte, ni réarmement, ni mention : l'état est conservé.
+- **D6, trading inchangé.** La décision de production est la même un jour d'alerte et un jour silencieux.
+
+Un jour sans alerte n'a ni push, ni 🚨, ni « ALERTE DRAWDOWN » dans l'objet, ni encadré, ni ligne `ALERTE_DRAWDOWN` dans le journal du run ; l'emoji de l'objet suit la table de `docs/rapport-quotidien.md` sans sa ligne 1. Sous −25 % et déjà signalé, le corps porte une **mention discrète** d'une ligne, sans encadré. Si l'envoi du push échoue après l'écriture de la photo, il n'est pas renvoyé : le mail porte alors le 🚨.
 
 ---
 
@@ -334,7 +349,7 @@ Domaine authentifié (SPF, DKIM) sur `olalpinesolutions`, sinon les rapports fin
 
 ### Alertes (ntfy, push immédiat)
 
-Rééquilibrage exécuté, drawdown ≥ 25 % (borne incluse, alerte seule, §6.1), `REBALANCE_TOO_LARGE` déclenché, divergence de réconciliation, jambe rejetée, job en échec.
+Rééquilibrage exécuté, drawdown ≥ 25 % (borne incluse, alerte seule, §6.1), au franchissement puis à chaque palier de 10 points plus profond, une seule fois par palier dans l'épisode (§6.2), `REBALANCE_TOO_LARGE` déclenché, divergence de réconciliation, jambe rejetée, job en échec.
 
 Le mail est un mauvais canal d'alerte : un drawdown le dimanche ne doit pas attendre le lundi.
 

@@ -490,7 +490,8 @@ describe('la chaine de photos porte le palier signale (J1 a J11)', () => {
     expect(j8.step.drawdownAlert.status).toBe('INACTIVE');
     expect(j8.photo).toBeUndefined();
 
-    // J9 relit la photo de J7, plus ancienne, et son palier : il se rearme.
+    // J8 n'a ecrit aucune photo : J7 reste la tete de la base, et J9 relit son
+    // palier. Le recul est remonte au-dessus du seuil : il se rearme.
     const j9 = jour('2026-09-20', '76000', j7.photo);
     expect(j9.step.drawdownAlert.status).toBe('INACTIVE');
     expect(cle(j9.photo, PALIER)).toBeUndefined();
@@ -654,32 +655,26 @@ describe('une cle de palier illisible vaut « rien signale »', () => {
 });
 
 describe('D5 — une indisponibilite au milieu de la chaine n’ecrit pas de photo', () => {
-  it('le run suivant relit la photo plus ancienne et son palier', () => {
-    const ancienne = photoPassee('2026-09-10', '64000', {
-      [PORTFOLIO_KEYS.index]: '0.64',
-      [PORTFOLIO_KEYS.peak]: '1',
-      [PORTFOLIO_KEYS.drawdown]: '-0.36',
-      [PALIER]: '-0.35',
-    });
-    // La veille est une photo sans indice lisible : la chaine ne se prolonge pas.
-    const abimee = photoPassee('2026-09-11', '100000', {});
-    const milieu = prepareSnapshot(entree({ previous: abimee, totalValue: usdc('60000') }));
+  it('une photo abimee qui porte un palier le garde : l’indisponibilite ne le rearme pas', () => {
+    // Sans indice lisible la chaine ne se prolonge pas, mais le palier signale
+    // reste lu : D5 le conserve, il ne le rearme pas.
+    const abimee = photoPassee('2026-09-11', '100000', { [PALIER]: '-0.35' });
 
-    expect(milieu.drawdown).toMatchObject({ status: 'UNAVAILABLE', code: 'MALFORMED_CARRIED_INDEX' });
-    expect(milieu.write).toMatchObject({ status: 'SKIPPED', code: 'NO_CARRIED_INDEX' });
-    expect(milieu.drawdownAlert.status).toBe('INACTIVE');
+    const premier = jour('2026-09-12', '60000', abimee);
+    expect(premier.step.drawdown).toMatchObject({ status: 'UNAVAILABLE', code: 'MALFORMED_CARRIED_INDEX' });
+    expect(premier.step.write).toMatchObject({ status: 'SKIPPED', code: 'NO_CARRIED_INDEX' });
+    expect(premier.step.drawdownAlert.status).toBe('INACTIVE');
+    // Aucune photo n'est ecrite : la base, donc l'etat, est celle d'avant.
+    expect(premier.photo).toBeUndefined();
+    expect(premier.step.benchmarks[PALIER]?.toFixed()).toBe('-0.35');
 
-    // Le lendemain, la photo posee est l'ancienne : -36 % est deja signale.
-    const suivant = prepareSnapshot(
-      entree({
-        runDate: '2026-09-13',
-        runInstant: new Date('2026-09-13T07:00:00.000Z'),
-        previous: ancienne,
-        totalValue: usdc('64000'),
-      }),
-    );
-    expect(suivant.drawdownAlert.status).toBe('SIGNALED');
-    expect(suivant.benchmarks[PALIER]?.toFixed()).toBe('-0.35');
+    // Le lendemain la tete est toujours la photo abimee : meme indisponibilite,
+    // et le palier est toujours porte, non rearme.
+    const suivant = jour('2026-09-13', '64000', abimee);
+    expect(suivant.step.drawdown).toMatchObject({ status: 'UNAVAILABLE', code: 'MALFORMED_CARRIED_INDEX' });
+    expect(suivant.step.drawdownAlert.status).toBe('INACTIVE');
+    expect(suivant.photo).toBeUndefined();
+    expect(suivant.step.benchmarks[PALIER]?.toFixed()).toBe('-0.35');
   });
 
   it('une photo posterieure rend le recul indisponible : ni alerte ni photo', () => {

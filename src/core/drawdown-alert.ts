@@ -17,7 +17,7 @@ import { Decimal } from 'decimal.js';
 /** Seuil du §6, borne incluse : le recul est au seuil ou en dessous. */
 export const DRAWDOWN_ALERT_THRESHOLD = new Decimal('-0.25');
 
-/** Pas des paliers plus profonds : -35 %, -45 %, -55 %… sans plafond. */
+/** Pas des paliers plus profonds : -35 %, -45 %, -55 %… jusqu'a -95 %, ou `DRAWDOWN_FLOOR` arrete la grille. */
 export const DRAWDOWN_ALERT_STEP = new Decimal('0.10');
 
 /**

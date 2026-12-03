@@ -2416,7 +2416,7 @@ describe('#126 — S5 : un jour deja signale porte la mention discrete, sans ale
   });
 });
 
-describe('#126 — S5 : au-dessus du seuil ou recul indisponible, aucune mention', () => {
+describe('#126 — S5, rendu seul : INACTIVE donne directement au rendu, aucune mention', () => {
   it.each([
     ['recul au-dessus du seuil', { drawdownAlert: { status: 'INACTIVE' } }],
     [
